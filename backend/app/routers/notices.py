@@ -1,6 +1,8 @@
 """
 Global notices — support/admin can broadcast system-wide alerts (e.g. SAP down) to all users.
 """
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -9,8 +11,22 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import GlobalNotice, User, utcnow
 from app.schemas import GlobalNoticeCreate, GlobalNoticeOut, MessageOut
+from app.services import push
 
 router = APIRouter(prefix="/api/notices", tags=["Notices"])
+
+SEVERITY_ICON = {"critical": "🚨", "warning": "⚠️", "info": "ℹ️", "success": "✅"}
+
+
+def _within_window(n: GlobalNotice, now: datetime) -> bool:
+    """Whether the notice is live right now. Scheduled ones must not broadcast early."""
+    def aware(dt):  # MySQL can hand back naive datetimes even for timezone=True columns
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    if n.start_date and aware(n.start_date) > now:
+        return False
+    if n.end_date and aware(n.end_date) < now:
+        return False
+    return True
 
 
 def _require_support_or_admin(user: User = Depends(get_current_user)) -> User:
@@ -67,6 +83,22 @@ def create_notice(
     db.commit()
     db.refresh(n)
     db.refresh(n, attribute_names=["created_by", "resolved_by"])
+
+    # Broadcast to everyone's desktop. Notices are shown from /notices/active rather
+    # than the bell, so no Notification rows are created - that would double them up.
+    if _within_window(n, utcnow()):
+        recipients = db.scalars(
+            select(User.id).where(User.account_status == "approved", User.id != actor.id)
+        ).all()
+        body = f"{n.message}\n\nEstimated: {n.eta}" if n.eta else n.message
+        push.send_to_users(
+            recipients,
+            f"{SEVERITY_ICON.get(n.severity, '⚠️')} {n.title}",
+            body,
+            "/",
+            tag=f"notice-{n.id}",
+        )
+
     return GlobalNoticeOut.from_model(n)
 
 
