@@ -20,7 +20,7 @@ from app.services.ticket_reminders import due_soon_reminder_loop
 from app.services.amc_reminders import amc_expiry_reminder_loop
 from app.services.license_reminders import license_expiry_reminder_loop
 from app.services.ratelimit import RateLimitMiddleware
-from app.routers import admin_users, amc, assets, auth, bookings, categories, dashboard, departments, halls, inbox, it_support, licenses, mailboxes, nav, notices, notifications, remote, search, settings as settings_router, tickets, vendors
+from app.routers import admin_users, amc, assets, auth, bookings, categories, dashboard, departments, halls, inbox, it_support, licenses, mailboxes, nav, notices, notifications, push, remote, search, settings as settings_router, tickets, vendors
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -169,7 +169,7 @@ async def protect(request: Request, call_next):
         del response.headers["server"]
     return response
 
-for r in (auth, admin_users, it_support, notices, categories, tickets, dashboard, halls, bookings, remote, notifications, departments, settings_router, search, inbox, mailboxes, nav, vendors, assets, amc, licenses):
+for r in (auth, admin_users, it_support, notices, categories, tickets, dashboard, halls, bookings, remote, notifications, push, departments, settings_router, search, inbox, mailboxes, nav, vendors, assets, amc, licenses):
     app.include_router(r.router)
 
 # Local image storage is for development only; use STORAGE_BACKEND=drive in production

@@ -69,6 +69,43 @@ function copyText(text) {
   } catch { return false; }
 }
 
+/* ── Web Push: delivers notifications while the browser is CLOSED ─────
+   Needs HTTPS and a VAPID key pair configured on the backend. */
+function urlB64ToUint8Array(base64) {
+  const padded = (base64 + '='.repeat((4 - (base64.length % 4)) % 4))
+    .replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(padded);
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+
+async function registerPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  if (!window.isSecureContext) return;            // Web Push is HTTPS-only
+  if (Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+
+    const { public_key: key, enabled } = await api('/api/push/vapid-key');
+    if (!enabled || !key) return;                 // backend has no VAPID keys set
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlB64ToUint8Array(key),
+      });
+    }
+    const j = sub.toJSON();
+    await api('/api/push/subscribe', {
+      method: 'POST',
+      json: { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } },
+    });
+  } catch {
+    // Push unavailable — the in-app poll, chime and title flash still cover it.
+  }
+}
+
 function fireDesktop(title, body, link, navigate) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return false;
   try {
@@ -268,6 +305,11 @@ export default function DesktopNotifyManager() {
     window.addEventListener('focus', sync);
     return () => { if (status) status.onchange = null; window.removeEventListener('focus', sync); };
   }, []);
+
+  /* Once allowed, register the service worker so pushes arrive with the browser closed */
+  useEffect(() => {
+    if (perm === 'granted') registerPush();
+  }, [perm]);
 
   /* Decide which prompt to show based on permission state */
   useEffect(() => {

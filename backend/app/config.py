@@ -82,6 +82,12 @@ class Settings(BaseSettings):
     notification_keep_hours: int = 24
     notification_max_days: int = 30
 
+    # Web Push: desktop notifications that arrive even when the browser is closed.
+    # Requires HTTPS. Generate a key pair once and put both values in .env.
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:it@aakarfoundry.com"
+
     @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

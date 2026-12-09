@@ -18,3 +18,4 @@ PyMySQL>=1.1                  # MySQL driver (XAMPP / company DB)
 tzdata>=2024.1   # time zone data (needed on Windows)
 openpyxl>=3.1   # employee import/export template (.xlsx)
 pillow-heif>=0.18
+pywebpush>=2.0   # Web Push: desktop notifications while the browser is closed (needs HTTPS)

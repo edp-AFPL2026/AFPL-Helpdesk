@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import SessionLocal
 from app.models import Notification, User, utcnow
+from app.services import push
 
 log = logging.getLogger("helpdesk.notifications")
 
@@ -26,12 +27,19 @@ def notify(db: Session, user_id: int | None, title: str, message: str | None = N
     if not user_id or user_id == actor_id:
         return
     db.add(Notification(user_id=user_id, title=title[:160], message=(message or "")[:400] or None, link=link))
+    push.send_to_user(user_id, title, message, link)
 
 
 def notify_many(db: Session, users, title: str, message: str | None = None, link: str | None = None,
                 actor_id: int | None = None) -> None:
+    targets = []
     for uid in {u.id if isinstance(u, User) else u for u in users}:
-        notify(db, uid, title, message, link, actor_id)
+        if not uid or uid == actor_id:
+            continue
+        db.add(Notification(user_id=uid, title=title[:160], message=(message or "")[:400] or None, link=link))
+        targets.append(uid)
+    # One push batch for the whole group rather than one thread per person.
+    push.send_to_users(targets, title, message, link)
 
 
 def purge_expired(db: Session, user_id: int | None = None) -> int:
