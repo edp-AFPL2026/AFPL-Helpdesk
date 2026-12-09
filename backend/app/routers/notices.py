@@ -1,0 +1,102 @@
+"""
+Global notices — support/admin can broadcast system-wide alerts (e.g. SAP down) to all users.
+"""
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.database import get_db
+from app.deps import get_current_user
+from app.models import GlobalNotice, User, utcnow
+from app.schemas import GlobalNoticeCreate, GlobalNoticeOut, MessageOut
+
+router = APIRouter(prefix="/api/notices", tags=["Notices"])
+
+
+def _require_support_or_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role not in ("admin", "support"):
+        raise HTTPException(403, "Only support staff or admins can manage notices")
+    return user
+
+
+def _load(db: Session):
+    return db.scalars(
+        select(GlobalNotice)
+        .options(selectinload(GlobalNotice.created_by), selectinload(GlobalNotice.resolved_by))
+        .order_by(GlobalNotice.created_at.desc())
+    ).all()
+
+
+@router.get("/active", response_model=list[GlobalNoticeOut])
+def get_active(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    """Return notices that are active and within their date window."""
+    now = utcnow()
+    rows = db.scalars(
+        select(GlobalNotice)
+        .options(selectinload(GlobalNotice.created_by))
+        .where(GlobalNotice.is_active == True)
+        .where(or_(GlobalNotice.start_date == None, GlobalNotice.start_date <= now))
+        .where(or_(GlobalNotice.end_date == None, GlobalNotice.end_date >= now))
+        .order_by(GlobalNotice.created_at.desc())
+    ).all()
+    return [GlobalNoticeOut.from_model(n) for n in rows]
+
+
+@router.get("", response_model=list[GlobalNoticeOut])
+def list_notices(db: Session = Depends(get_db), _: User = Depends(_require_support_or_admin)):
+    """List all notices (active + resolved) — for the management page."""
+    return [GlobalNoticeOut.from_model(n) for n in _load(db)]
+
+
+@router.post("", response_model=GlobalNoticeOut)
+def create_notice(
+    data: GlobalNoticeCreate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_require_support_or_admin),
+):
+    n = GlobalNotice(
+        title=data.title.strip(),
+        message=data.message.strip(),
+        eta=data.eta.strip() if data.eta else None,
+        severity=data.severity,
+        start_date=data.start_date,
+        end_date=data.end_date,
+        created_by_id=actor.id,
+    )
+    db.add(n)
+    db.commit()
+    db.refresh(n)
+    db.refresh(n, attribute_names=["created_by", "resolved_by"])
+    return GlobalNoticeOut.from_model(n)
+
+
+@router.patch("/{notice_id}/resolve", response_model=GlobalNoticeOut)
+def resolve_notice(
+    notice_id: int,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_require_support_or_admin),
+):
+    n = db.get(GlobalNotice, notice_id)
+    if not n:
+        raise HTTPException(404, "Notice not found")
+    n.is_active = False
+    n.resolved_at = utcnow()
+    n.resolved_by_id = actor.id
+    db.commit()
+    db.refresh(n)
+    db.refresh(n, attribute_names=["created_by", "resolved_by"])
+    return GlobalNoticeOut.from_model(n)
+
+
+@router.delete("/{notice_id}", response_model=MessageOut)
+def delete_notice(
+    notice_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(_require_support_or_admin),
+):
+    n = db.get(GlobalNotice, notice_id)
+    if not n:
+        raise HTTPException(404, "Notice not found")
+    db.delete(n)
+    db.commit()
+    return {"message": "Notice deleted."}

@@ -1,7 +1,10 @@
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Ticket, User, UserSubType
+
+# A support-capable user: a plain support member, or a HOD the admin has also made a support member.
+SUPPORT_CAPABLE = or_(User.role == "support", and_(User.role == "hod", User.is_support.is_(True)))
 
 
 def open_ticket_counts(db: Session, user_ids: list[int]) -> dict[int, int]:
@@ -31,7 +34,7 @@ def pick_assignee(db: Session, category: str) -> User | None:
         select(User)
         .join(UserSubType, UserSubType.user_id == User.id)
         .where(
-            User.role == "support",
+            SUPPORT_CAPABLE,
             User.account_status == "approved",
             User.availability == "available",
             UserSubType.name == category,

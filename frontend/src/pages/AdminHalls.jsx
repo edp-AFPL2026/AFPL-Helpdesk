@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { Badge, ErrorBox, Loading, Success, useFetch } from '../components/ui.jsx';
+import Select from '../components/Select.jsx';
 
 const EMPTY = { name: '', location: '', capacity: 10, facilities: '', status: 'active' };
 
@@ -76,10 +77,10 @@ export default function AdminHalls() {
           </div>
           <div className="field">
             <label>Status</label>
-            <select value={f.status} onChange={set('status')}>
+            <Select value={f.status} onChange={set('status')}>
               <option value="active">Active</option>
               <option value="inactive">Inactive (hidden from booking)</option>
-            </select>
+            </Select>
           </div>
         </div>
         <div className="row">

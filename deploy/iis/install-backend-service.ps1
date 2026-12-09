@@ -15,7 +15,7 @@ param(
     [string]$AppRoot     = "C:\apps\aakar-helpdesk",
     [string]$ServiceName = "AakarHelpdeskAPI",
     [string]$NssmExe     = "C:\tools\nssm\nssm.exe",
-    [int]   $Port        = 8000
+    [int]   $Port        = 8050
 )
 
 $ErrorActionPreference = "Stop"

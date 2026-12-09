@@ -52,7 +52,7 @@ app/
   main.py            app, CORS, router registration
   config.py          settings from .env
   brand.py           company name, colours, ticket prefix (AF-1001)
-  enums.py           roles, categories, priorities, statuses  <- add new categories here
+  enums.py           roles, priorities, statuses (categories are managed by the admin in the app)
   models.py          database tables
   schemas.py         request / response models
   deps.py            auth + role checks
@@ -78,7 +78,7 @@ tests/test_flow.py   end-to-end test
 | Bookings | `POST /api/bookings` (optional `recurrence` = `daily\|weekdays\|weekly\|monthly` + `repeat_until`) · `GET /mine` · `GET /api/bookings` (admin) · `GET /schedule?date_from=&date_to=` (who booked, with department) · `GET /series/{id}` · `PATCH /{id}/approve\|reject\|cancel[?scope=series]` |
 | Remote | `POST /api/tickets/{id}/remote` · `PATCH /api/remote/{sid}/consent\|decline\|end` · `GET /api/remote/{sid}/connection` |
 
-Creating a ticket (multipart form fields): `title`, `description`, `category` (`Software|Network|Hardware|Access|Travel Booking`),
+Creating a ticket (multipart form fields): `title`, `description`, `category` (any enabled category name from `GET /api/categories`),
 `priority` (`Low|Medium|High|Critical`), optional file field `image`.
 
 **Rules enforced on the server (from the project document):**
@@ -100,14 +100,16 @@ Creating a ticket (multipart form fields): `title`, `description`, `category` (`
 
 ## 5. Remote access (consent flow)
 
-Remote desktop itself is **not built here**. Use RustDesk (self-hosted, open source), AnyDesk or Quick Assist.
+Remote desktop itself is **not built here**. Use RustDesk or Microsoft Quick Assist (`REMOTE_TOOL` sets the first choice).
 The portal controls the process and keeps the log:
 
-1. Support clicks *Start remote session* on the ticket: `POST /api/tickets/{id}/remote`. The user is emailed.
-2. The ticket owner must consent **each time**: `PATCH /api/remote/{sid}/consent` with their tool ID
-   (for example the RustDesk ID) and an optional one-time password.
-3. Only then does `GET /api/remote/{sid}/connection` reveal the ID and password to support.
-4. `PATCH /api/remote/{sid}/end` closes it. The one-time password is wiped.
+1. Support clicks *Start with RustDesk* or *Quick Assist* on the ticket: `POST /api/tickets/{id}/remote` with `{"tool": "rustdesk" | "quickassist"}`. The user is emailed.
+2. The ticket owner must consent **each time**: `PATCH /api/remote/{sid}/consent`.
+   RustDesk: with the RustDesk ID and password (or the ones saved in the profile). RustDesk then opens on the support PC and connects.
+   Quick Assist: nothing to give. Support types the Quick Assist security code into the ticket (`PATCH /api/remote/{sid}/code`);
+   the user sees it after allowing, types it into Quick Assist (Ctrl + Windows + Q) and allows screen sharing there.
+3. Only after consent does `GET /api/remote/{sid}/connection` reveal the RustDesk ID and password to support.
+4. `PATCH /api/remote/{sid}/end` (support or user) closes it; the password / code is wiped and the other side is notified.
 
 Who, when and which ticket are stored for every session (`remote_sessions` table).
 
@@ -115,7 +117,7 @@ Who, when and which ticket are stored for every session (`remote_sessions` table
 
 ## 6. Customising
 
-- **New category / sub-type** (for example "Printer"): add it to `SubType` **and** `Category` in `app/enums.py`.
+- **New category / sub-type** (for example "Printer"): the admin adds it under **Categories** in the app (`POST /api/categories`). No code change. Categories can be renamed (tickets and support members follow) or disabled, never deleted.
 - **Branding:** `app/brand.py` and `app/assets/logo.png` (used in PDFs and emails).
 - **Email:** set `APPSCRIPT_URL` and `APPSCRIPT_SECRET` to send through a Google Apps Script web app (setup in
   `../docs/EMAIL-APPS-SCRIPT-SETUP.md`). With them empty, emails are only logged to the console.

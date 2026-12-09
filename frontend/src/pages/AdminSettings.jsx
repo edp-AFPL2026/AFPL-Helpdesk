@@ -1,0 +1,170 @@
+import { useState } from 'react';
+import { api } from '../api.js';
+import { ErrorBox, Success, useSettings } from '../components/ui.jsx';
+import Select from '../components/Select.jsx';
+
+function Switch({ on, onClick, disabled }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} className={`switch ${on ? 'on' : ''}`} onClick={onClick} disabled={disabled}>
+      <span className="knob" />
+      <span className="switch-label">{on ? 'ON' : 'OFF'}</span>
+    </button>
+  );
+}
+
+function Row({ title, children, control }) {
+  return (
+    <div className="setting-row">
+      <div>
+        <h3 style={{ margin: 0 }}>{title}</h3>
+        <div className="muted small" style={{ maxWidth: 580, marginTop: 4 }}>{children}</div>
+      </div>
+      <div>{control}</div>
+    </div>
+  );
+}
+
+export default function AdminSettings() {
+  const { settings, loaded } = useSettings();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState({ ok: '', error: '' });
+  const [days, setDays] = useState('');
+  const [reopenDays, setReopenDays] = useState('');
+
+  const save = async (patch, ok) => {
+    setBusy(true);
+    setMsg({ ok: '', error: '' });
+    try {
+      await api('/api/settings', { method: 'PUT', json: patch });
+      window.dispatchEvent(new Event('settings-changed'));
+      setMsg({ ok, error: '' });
+    } catch (e) {
+      setMsg({ ok: '', error: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const flip = (key, label) => () =>
+    save({ [key]: !settings[key] }, `${label} is now ${!settings[key] ? 'ON' : 'OFF'}.`);
+
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <h1>Settings</h1>
+          <span className="muted">Switches that change how the portal works. Changes are saved and applied immediately.</span>
+        </div>
+      </div>
+      <ErrorBox error={msg.error} />
+      <Success message={msg.ok} />
+      {loaded && (
+        <>
+          <div className="card">
+            <h2>Hall booking</h2>
+            <Row
+              title="Booking approval"
+              control={<Switch on={settings.hall_management} disabled={busy} onClick={flip('hall_management', 'Hall management')} />}
+            >
+              <b>OFF</b>: a booking is confirmed immediately, no approval needed (a time that is already booked is still refused).
+              <br />
+              <b>ON</b>: every booking waits under <b>Booking Requests</b> for the admin / hall managers to approve or reject.
+            </Row>
+            <Row
+              title="Booking lead time"
+              control={
+                <form
+                  className="row"
+                  style={{ flexWrap: 'nowrap' }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    save({ hall_max_days_ahead: Number(days || settings.hall_max_days_ahead) }, 'Booking window saved.');
+                  }}
+                >
+                  <input type="number" min={1} max={730} style={{ width: 90 }} value={days === '' ? settings.hall_max_days_ahead : days} onChange={(e) => setDays(e.target.value)} />
+                  <span className="muted small">days</span>
+                  <button className="sm" disabled={busy}>Save</button>
+                </form>
+              }
+            >
+              People cannot book (or repeat a booking) further ahead than this. 1 to 730 days.
+            </Row>
+          </div>
+
+          <div className="card">
+            <h2>Tickets and support</h2>
+            <Row
+              title="Reopen ticket window"
+              control={
+                <form
+                  className="row"
+                  style={{ flexWrap: 'nowrap' }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const v = Number(reopenDays === '' ? settings.reopen_window_days : reopenDays);
+                    save({ reopen_window_days: v }, v === 0 ? 'Reopen window removed — users can reopen at any time.' : `Reopen window set to ${v} days.`);
+                  }}
+                >
+                  <input
+                    type="number"
+                    min={0}
+                    max={365}
+                    style={{ width: 90 }}
+                    value={reopenDays === '' ? settings.reopen_window_days : reopenDays}
+                    onChange={(e) => setReopenDays(e.target.value)}
+                  />
+                  <span className="muted small">days</span>
+                  <button className="sm" disabled={busy}>Save</button>
+                </form>
+              }
+            >
+              How many days after closing a ticket the requester can reopen it. <b>0 = no limit</b> (can always reopen). Once the window passes, only the admin can reopen.
+            </Row>
+            <Row
+              title="Assign new tickets automatically"
+              control={<Switch on={settings.auto_assign} disabled={busy} onClick={flip('auto_assign', 'Automatic assignment')} />}
+            >
+              <b>ON</b>: a new ticket goes to the least busy available support member of its category.
+              <br />
+              <b>OFF</b>: new tickets stay unassigned and you assign them yourself from All Tickets.
+            </Row>
+            <Row
+              title="Remote assistance tool"
+              control={
+                <Select value={settings.remote_tool} disabled={busy} onChange={(e) => save({ remote_tool: e.target.value }, 'Remote assistance tool changed.')}>
+                  <option value="rustdesk">RustDesk</option>
+                  <option value="quickassist">Quick Assist</option>
+                </Select>
+              }
+            >
+              Everyone uses this tool for new sessions. RustDesk connects by itself with the user's saved ID and password. Quick Assist is built
+              into Windows: support signs in, the user only types a code.
+            </Row>
+            <Row
+              title="Enable remote assistance"
+              control={<Switch on={settings.remote_assist} disabled={busy} onClick={flip('remote_assist', 'Remote assistance')} />}
+            >
+              <b>ON</b>: support members can start remote-help sessions with users. <b>OFF</b>: stops support members from starting sessions (for example during a security review).
+            </Row>
+          </div>
+
+          <div className="card">
+            <h2>Email</h2>
+            <Row
+              title="Send email notifications"
+              control={<Switch on={settings.email_notifications} disabled={busy} onClick={flip('email_notifications', 'Email notifications')} />}
+            >
+              <b>OFF</b> stops every email the portal sends (assignments, closures, hall decisions, password resets). The bell notifications inside the portal keep working.
+            </Row>
+            <Row
+              title="Create tickets from emails"
+              control={<Switch on={settings.email_to_ticket} disabled={busy} onClick={flip('email_to_ticket', 'Email to ticket')} />}
+            >
+              <b>ON</b>: the portal reads the helpdesk mailbox every few minutes. Mail from staff who have an account becomes a ticket; everything unclear waits under <b>Email inbox</b> for you to review.
+              Add the mailboxes under <b>Mailboxes</b>.
+            </Row>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

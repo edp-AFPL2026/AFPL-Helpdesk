@@ -23,7 +23,7 @@ def main() -> None:
     buf.seek(0)
     upload = UploadFile(file=buf, filename="check.png", headers=Headers({"content-type": "image/png"}))
 
-    ref = upload_ticket_image(upload)
+    ref = upload_ticket_image(upload, "Storage check", "Helpdesk test", "AF-0000")
     print(f"Uploaded: {ref}")
 
     data = image_bytes(ref)

@@ -1,16 +1,19 @@
 import uuid
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.deps import get_current_user, require_admin
+from app.deps import get_current_user, is_hall_staff, require_hall_manager
 from app.enums import BookingStatus
 from app.models import Booking, Hall, User, utcnow
-from app.schemas import BookingDecision, BookingIn, BookingOut, ScheduleEntry
+from app.schemas import BookingDecision, BookingIn, BookingOut, BookingPage, ScheduleEntry
 from app.services import email as mail
+from app.services.notifications import notify, notify_many
+from app.services.app_settings import get_value, hall_management_on
+from app.services.clock import local_now
 from app.services.recurrence import occurrence_dates
 
 router = APIRouter(prefix="/api/bookings", tags=["Hall Bookings"])
@@ -87,14 +90,21 @@ def _series(db: Session, b: Booking, statuses: tuple[str, ...], from_date: date 
 
 
 @router.post("", response_model=BookingOut, status_code=201)
-def request_booking(data: BookingIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def request_booking(data: BookingIn, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     hall = db.get(Hall, data.hall_id)
     if not hall or hall.status != "active":
         raise HTTPException(400, "Hall not found or not available for booking")
-    if data.date < datetime.now(timezone.utc).date():
+    now = local_now()
+    if data.date < now.date():
         raise HTTPException(400, "Booking date cannot be in the past")
+    if data.date == now.date() and data.start_time <= now.time():
+        raise HTTPException(400, "That start time has already passed")
     if data.attendees > hall.capacity:
         raise HTTPException(400, f"Hall capacity is {hall.capacity}")
+    ahead = get_value(db, "hall_max_days_ahead")
+    last_day = data.repeat_until if data.recurrence.value != "none" and data.repeat_until else data.date
+    if last_day > datetime.now(timezone.utc).date() + timedelta(days=ahead):
+        raise HTTPException(400, f"Halls can be booked up to {ahead} days ahead")
     try:
         days = occurrence_dates(data.date, data.recurrence.value, data.repeat_until)
     except ValueError as exc:
@@ -107,10 +117,12 @@ def request_booking(data: BookingIn, db: Session = Depends(get_db), user: User =
                                  "Choose another time, hall or end date.")
 
     series_id = str(uuid.uuid4()) if len(days) > 1 else None
+    needs_approval = hall_management_on(db)  # OFF = confirmed straight away
     rows = [
         Booking(
             hall_id=hall.id, requested_by_id=user.id, date=d, start_time=data.start_time,
-            end_time=data.end_time, purpose=data.purpose.strip(), attendees=data.attendees, status="pending",
+            end_time=data.end_time, purpose=data.purpose.strip(), attendees=data.attendees,
+            status="pending" if needs_approval else "approved",
             series_id=series_id,
             recurrence=data.recurrence.value if series_id else None,
             repeat_until=data.repeat_until if series_id else None,
@@ -118,33 +130,59 @@ def request_booking(data: BookingIn, db: Session = Depends(get_db), user: User =
         for d in days
     ]
     db.add_all(rows)
+    # tell the hall managers (or the admins if nobody is hall manager yet)
+    managers = db.scalars(select(User).where(User.account_status == "approved", User.is_hall_manager.is_(True))).all() or \
+        db.scalars(select(User).where(User.account_status == "approved", User.role == "admin")).all()
+    notify_many(db, managers, f"Hall request: {hall.name}" if needs_approval else f"Hall booked: {hall.name}",
+                f"{user.name} ({user.department}) on {days[0].strftime('%d %b')} "
+                f"{data.start_time.strftime('%H:%M')}-{data.end_time.strftime('%H:%M')}",
+                "/admin/bookings" if needs_approval else "/bookings", actor_id=user.id)
     db.commit()
     db.refresh(rows[0])
+    when = f"{days[0].strftime('%d %b %Y')} {data.start_time.strftime('%H:%M')} - {data.end_time.strftime('%H:%M')}"
+    repeat = f"Repeats {data.recurrence.value} until {data.repeat_until.isoformat()} ({len(days)} dates)" if series_id else None
+    for m in managers if needs_approval else []:
+        if m.id != user.id:
+            bg.add_task(mail.notify_new_booking, m.email, m.name, hall.name, user.name, user.department, when, rows[0].purpose, repeat)
     return to_out(rows[0], len(rows))
 
 
 @router.get("/mine", response_model=list[BookingOut])
-def my_bookings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """Booking history of the logged-in person."""
-    rows = db.scalars(select(Booking).where(Booking.requested_by_id == user.id)).unique().all()
+def my_bookings(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    status: BookingStatus | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Booking history of the logged-in person, optionally filtered by date range and/or status."""
+    stmt = select(Booking).where(Booking.requested_by_id == user.id)
+    if date_from:
+        stmt = stmt.where(Booking.date >= date_from)
+    if date_to:
+        stmt = stmt.where(Booking.date <= date_to)
+    if status:
+        stmt = stmt.where(Booking.status == status)
+    rows = db.scalars(stmt).unique().all()
     return collapse(list(rows))
 
 
-@router.get("", response_model=list[BookingOut])
+@router.get("", response_model=BookingPage)
 def all_bookings(
     status: BookingStatus | None = None,
     hall_id: int | None = None,
     limit: int = Query(100, le=500),
     offset: int = 0,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(require_hall_manager),
 ):
     stmt = select(Booking)
     if status:
         stmt = stmt.where(Booking.status == status.value)
     if hall_id:
         stmt = stmt.where(Booking.hall_id == hall_id)
-    return collapse(list(db.scalars(stmt).unique().all()))[offset: offset + limit]
+    collapsed = collapse(list(db.scalars(stmt).unique().all()))
+    return BookingPage(total=len(collapsed), items=collapsed[offset: offset + limit])
 
 
 @router.get("/schedule", response_model=list[ScheduleEntry])
@@ -181,7 +219,7 @@ def series_dates(series_id: str, db: Session = Depends(get_db), user: User = Dep
     rows = db.scalars(select(Booking).where(Booking.series_id == series_id).order_by(Booking.date)).unique().all()
     if not rows:
         raise HTTPException(404, "Booking not found")
-    if user.role != "admin" and rows[0].requested_by_id != user.id:
+    if not is_hall_staff(user) and rows[0].requested_by_id != user.id:
         raise HTTPException(403, "You can only view your own bookings")
     return [to_out(b, len(rows)) for b in rows]
 
@@ -204,7 +242,7 @@ def approve(
     bg: BackgroundTasks,
     data: BookingDecision | None = None,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require_hall_manager),
 ):
     b = _get_booking(db, booking_id)
     if b.status != "pending":
@@ -225,6 +263,8 @@ def approve(
         g.status = "approved"
         g.decided_by_id, g.decided_at = admin.id, utcnow()
         g.admin_remarks = data.remarks if data else None
+    notify(db, b.requested_by_id, f"Booking approved: {b.hall.name}", f"{b.date.strftime('%d %b')} {b.start_time.strftime('%H:%M')}-{b.end_time.strftime('%H:%M')}"
+           + (f" (+{len(group) - 1} more dates)" if len(group) > 1 else ""), "/bookings", actor_id=admin.id)
     db.commit()
     _notify(bg, b, True, len(group))
     return to_out(b, len(group))
@@ -236,7 +276,7 @@ def reject(
     bg: BackgroundTasks,
     data: BookingDecision | None = None,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require_hall_manager),
 ):
     b = _get_booking(db, booking_id)
     if b.status != "pending":
@@ -246,6 +286,7 @@ def reject(
         g.status = "rejected"
         g.decided_by_id, g.decided_at = admin.id, utcnow()
         g.admin_remarks = data.remarks if data else None
+    notify(db, b.requested_by_id, f"Booking rejected: {b.hall.name}", (data.remarks if data and data.remarks else f"{b.date.strftime('%d %b')} {b.start_time.strftime('%H:%M')}"), "/bookings", actor_id=admin.id)
     db.commit()
     _notify(bg, b, False, len(group))
     return to_out(b, len(group))
@@ -260,10 +301,12 @@ def cancel(
 ):
     """Owner or admin can cancel a pending or approved booking (one date, or a whole repeating booking)."""
     b = _get_booking(db, booking_id)
-    if user.role != "admin" and b.requested_by_id != user.id:
+    if not is_hall_staff(user) and b.requested_by_id != user.id:
         raise HTTPException(403, "You can only cancel your own bookings")
     if b.status not in ("pending", "approved"):
         raise HTTPException(400, f"A {b.status} booking cannot be cancelled")
+    if scope == "one" and datetime.combine(b.date, b.end_time) <= local_now():
+        raise HTTPException(400, "This booking has already finished, so it cannot be cancelled")
     if scope == "series" and b.series_id:
         today = datetime.now(timezone.utc).date()
         group = _series(db, b, ("pending", "approved"), today)

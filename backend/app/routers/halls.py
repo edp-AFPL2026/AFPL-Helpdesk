@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.deps import get_current_user, require_admin
+from app.deps import get_current_user, is_hall_staff, require_hall_manager
 from app.enums import HallStatus
 from app.models import Booking, Hall, User
 from app.schemas import CalendarEntry, HallIn, HallOut, HallUpdate
@@ -29,13 +29,13 @@ def list_halls(
     include_inactive: bool = False, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ):
     stmt = select(Hall).order_by(Hall.name)
-    if not (include_inactive and user.role == "admin"):
+    if not (include_inactive and is_hall_staff(user)):
         stmt = stmt.where(Hall.status == "active")
     return [hall_out(h) for h in db.scalars(stmt).all()]
 
 
 @router.post("", response_model=HallOut, status_code=201)
-def create_hall(data: HallIn, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def create_hall(data: HallIn, db: Session = Depends(get_db), _: User = Depends(require_hall_manager)):
     if db.scalar(select(Hall).where(Hall.name == data.name.strip())):
         raise HTTPException(409, "A hall with this name already exists")
     hall = Hall(
@@ -48,7 +48,7 @@ def create_hall(data: HallIn, db: Session = Depends(get_db), _: User = Depends(r
 
 
 @router.patch("/{hall_id}", response_model=HallOut)
-def update_hall(hall_id: int, data: HallUpdate, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def update_hall(hall_id: int, data: HallUpdate, db: Session = Depends(get_db), _: User = Depends(require_hall_manager)):
     hall = db.get(Hall, hall_id)
     if not hall:
         raise HTTPException(404, "Hall not found")

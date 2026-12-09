@@ -13,11 +13,11 @@ Employee browser
  ┌─────────────────────────── Windows Server ────────────────────────────┐
  │  IIS site "AakarHelpdesk"                                             │
  │    • serves the React build (static files)                            │
- │    • URL Rewrite + ARR: /api/* and /media/*  ──►  127.0.0.1:8000      │
+ │    • URL Rewrite + ARR: /api/* and /media/*  ──►  127.0.0.1:8050      │
  │                                                                       │
  │  Windows service "AakarHelpdeskAPI" (NSSM)  =  uvicorn + FastAPI      │
  │      │                                                                │
- │      ├──► PostgreSQL (same server)                                    │
+ │      ├──► Firebase Firestore over the internet (the database)         │
  │      ├──► Google Apps Script over the internet (sends the email)      │
  │      └──► Google Drive over the internet (ticket images)              │
  └───────────────────────────────────────────────────────────────────────┘
@@ -38,7 +38,7 @@ Why this layout:
 | **URL Rewrite 2.1** | Microsoft download (IIS extension) |
 | **Application Request Routing (ARR) 3.0** | Microsoft download (IIS extension). Install *after* URL Rewrite. |
 | **Python 3.12 (64-bit)** | python.org installer, tick *"Install for all users"* and *"Add python.exe to PATH"* |
-| **PostgreSQL 16** | EDB installer. Remember the `postgres` password. |
+| PostgreSQL 16 | **Only if you do not use Firebase** (`DATABASE_BACKEND=sql`). EDB installer. |
 | **NSSM** | https://nssm.cc, unzip e.g. to `C:\tools\nssm\` (use the `win64` folder's `nssm.exe`) |
 | Node.js LTS | **Only on the PC where you build the frontend.** Not needed on the server. |
 
@@ -68,14 +68,25 @@ py -3.12 -m venv .venv
 
 ## 4. Database and configuration
 
-Create the database (psql or pgAdmin):
+**Option A (your choice): Firebase Firestore.** Follow `docs\FIREBASE-SETUP.md` once (create the project and the Firestore
+database, generate the service account key). Then:
+1. Copy the key file to the server, for example `C:\apps\aakar-helpdesk\secrets\firebase_key.json`. Keep it **outside**
+   `frontend-dist` and make it readable only by Administrators and the account that runs the service
+   (right-click, Properties, Security).
+2. In `.env`: `DATABASE_BACKEND=firestore`, `FIREBASE_PROJECT_ID=...`, `FIREBASE_CREDENTIALS=C:\apps\aakar-helpdesk\secrets\firebase_key.json`
+   (use the full path). `DATABASE_URL` is ignored in this mode.
+3. The server needs outbound HTTPS to `*.googleapis.com`. Run `python -m app.scripts.firestore_check` to confirm.
+4. Run the backend as **one copy only** (the NSSM service already does). Several copies would not see each other's changes.
+5. Firestore has no automatic backup: set one up (see `docs\FIREBASE-SETUP.md`). Skip the PostgreSQL backup task in section 8.
+
+**Option B: PostgreSQL** (`DATABASE_BACKEND=sql`). Create the database (psql or pgAdmin):
 ```sql
 CREATE USER helpdesk WITH PASSWORD 'a-strong-password';
 CREATE DATABASE aakar_helpdesk OWNER helpdesk;
 ```
 
 Create the config file: copy `deploy\iis\backend.env.iis.example` to `C:\apps\aakar-helpdesk\backend\.env` and fix every
-line marked `CHANGE` (site address, DB password, JWT secret, image storage, email, admin email).
+line marked `CHANGE` (site address, database, JWT secret, image storage, email, admin email).
 
 Image storage (free option: a Google Drive folder): do the one-time setup on a PC with a browser by following
 `docs\GOOGLE-DRIVE-SETUP.md`, then copy the five resulting lines (`STORAGE_BACKEND=drive`, `GOOGLE_CLIENT_ID`,
@@ -87,13 +98,13 @@ Alternative: `STORAGE_BACKEND=local` (images on this server's disk; back that fo
 
 ## 5. First run, then install as a service
 
-Create the tables and the first admin, and try the API by hand:
+Create the first admin (asks for name, email and password; also works for Firestore) and try the API by hand:
 ```powershell
 cd C:\apps\aakar-helpdesk\backend
-.\.venv\Scripts\python -m app.scripts.seed_admin
-.\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python -m app.scripts.set_admin      # asks for the admin name, username, email and password
+.\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8050
 ```
-Open `http://127.0.0.1:8000/docs` in a browser **on the server**. If you see the API page, stop it with `Ctrl+C`.
+Open `http://127.0.0.1:8050/docs` in a browser **on the server**. If you see the API page, stop it with `Ctrl+C`.
 
 Install it as a service that starts with Windows and restarts if it crashes (run PowerShell **as Administrator**):
 ```powershell
@@ -159,13 +170,13 @@ New tables are created automatically on start. Changing or removing columns on a
 - [ ] `https://helpdesk.yourcompany.local/` shows the sign-in page with the logo
 - [ ] Refreshing a deep link such as `/tickets/1` still works (SPA fallback rule)
 - [ ] `https://helpdesk.yourcompany.local/api/health` returns `{"status":"ok", ...}`
-- [ ] `http://<server>:8000` is **not** reachable from another PC (Windows Firewall: do not open port 8000)
-- [ ] Sign in as admin, create a support account, sign up a test employee and approve it
+- [ ] `http://<server>:8050` is **not** reachable from another PC (Windows Firewall: do not open port 8050)
+- [ ] Sign in as admin, create a support account, create a test employee under Users → Create user and sign in as them
 - [ ] Raise a ticket **with a screenshot** (checks Google Drive; run `python -m app.scripts.storage_check` first), open it, print the PDF
 - [ ] An approval email arrives (run `python -m app.scripts.email_check you@yourcompany.com` first)
 - [ ] Reboot the server: the service `AakarHelpdeskAPI` comes back by itself
 - [ ] Admin password changed from the seeded one; `.env` readable only by admins and the service account
-- [ ] A database backup file appears in `backups\` and a test restore works
+- [ ] Firestore: `python -m app.scripts.firestore_check` prints OK, and a backup is scheduled (PostgreSQL: a dump appears in `backups\` and a test restore works)
 
 ## 10. Troubleshooting
 
@@ -173,12 +184,13 @@ New tables are created automatically on start. Changing or removing columns on a
 |---|---|
 | `/api/...` shows **404** from IIS, or the sign-in page HTML instead of JSON | `web.config` is missing from `frontend-dist`, or URL Rewrite is not installed |
 | **502.3 Bad Gateway** / `/api` fails | The service is not running (`Get-Service AakarHelpdeskAPI`), or ARR proxy is off: IIS Manager → server node → *Application Request Routing Cache* → *Server Proxy Settings* → *Enable proxy* |
-| Service stops right after start | Read `C:\apps\aakar-helpdesk\logs\api.err.log`. Usually a wrong `.env` value (database password, Google Drive values) |
+| Service stops right after start | Read `C:\apps\aakar-helpdesk\logs\api.err.log`. Usually a wrong `.env` value (database password, Firebase key path, Google Drive values) |
+| Everyone gets **429 Too many requests** | All users appear to come from one address (127.0.0.1), so they share one limit. Tick **Preserve client IP in X-Forwarded-For** (last section) and run `iisreset` |
 | **Uploading a screenshot fails** with 413 / 404.13 | Image over 5 MB. The IIS limit is already raised to 10 MB in `web.config` |
 | Images do not show or upload fails ("image could not be saved") | Server has no outbound access to Google, or the Drive login expired. Run `python -m app.scripts.storage_check` on the server and see the troubleshooting table in `docs\GOOGLE-DRIVE-SETUP.md` |
 | Emails not arriving | Run `python -m app.scripts.email_check you@yourcompany.com` on the server. Check `APPSCRIPT_URL` / `APPSCRIPT_SECRET`, outbound access to `script.google.com`, and the daily Google limit. See `docs\EMAIL-APPS-SCRIPT-SETUP.md`. Failures are written to `api.err.log` and never block the app |
 | Sign-in works, then you are thrown back to the login page | `JWT_SECRET` changed or the service restarted with a different `.env`. Sign in again |
-| "Not Found" at `/docs` | Expected. Interactive docs are only reachable on the server itself at `http://127.0.0.1:8000/docs` |
+| "Not Found" at `/docs` | Expected. Interactive docs are only reachable on the server itself at `http://127.0.0.1:8050/docs` |
 
 ## 11. If you move to the cloud later
 
@@ -194,10 +206,33 @@ What changes: IIS and NSSM are replaced by the cloud provider's own load balance
 
 ## 12. Security reminders
 
-- HTTPS only. Never expose port 8000 or PostgreSQL (5432) to the network.
+- HTTPS only. Never expose port 8050 or PostgreSQL (5432) to the network.
 - Keep `.env` outside the IIS site folder and out of any shared drive.
 - The service runs as *Local System* by default. For a tighter setup, create a dedicated Windows account, give it read on
   `backend\` and write on `logs\`, then run `nssm set AakarHelpdeskAPI ObjectName <account> <password>`.
 - Keep Windows, IIS, Python packages (`pip install -U -r requirements.txt` after testing) and PostgreSQL patched.
-- Remote assistance uses an external tool. If you choose RustDesk, you can self-host its server on this Windows machine or
-  another one so that nothing leaves your network.
+- Remote assistance uses RustDesk or Microsoft Quick Assist (`REMOTE_TOOL=rustdesk` sets the first choice). RustDesk must be installed on support and user PCs (docs/RUSTDESK-SETUP.md); Quick Assist is built into Windows 10/11 and only the support member signs in. The app only collects consent, passes the connection details and logs each session.
+- Rate limiting is on (`RATE_LIMIT_ENABLED=true`): 5 wrong passwords lock one address out of one account for 15 minutes. It relies on the real client address, so keep **Preserve client IP in X-Forwarded-For** ticked (last section).
+- `firebase_key.json` is a master key to the database: never put it in the IIS site folder, the zip, or git.
+
+## Check the IP address shown on tickets
+
+Each ticket records the IP address of the device it was raised from. Behind IIS the real address reaches the backend in
+the `X-Forwarded-For` header. After go-live, raise a test ticket from a normal PC and open it: **IP address** must be
+that PC's address (for example `10.0.5.23`), not `127.0.0.1`. If it shows `127.0.0.1`, open IIS Manager → server node →
+**Application Request Routing Cache → Server Proxy Settings** and tick **Preserve client IP in the following header**
+with `X-Forwarded-For`, then run `iisreset`.
+
+## The quick way: one file
+
+`deploy\iis\setup-all.ps1` does sections 3 to 7 for you (copy files, Python environment, website build/copy, backend
+service, IIS site). Run PowerShell as Administrator in `deploy\iis`:
+```powershell
+.\setup-all.ps1 -SiteHost helpdesk.yourcompany.local
+```
+The first run creates `backend\.env` from the example and stops so you can fill in the CHANGE lines; run it again after.
+Afterwards nothing is started by hand: the backend service starts with Windows and IIS serves the website.
+To update the app later, copy the new project files and run the same command again.
+
+On a development PC, double-click `start-dev.bat` in the project folder: it opens the backend (port 8050) and the
+frontend (port 5173) and the browser.

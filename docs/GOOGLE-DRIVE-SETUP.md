@@ -105,7 +105,12 @@ Treat the client secret and refresh token like passwords: only administrators an
 
 - **Do not delete or move** the *Aakar Helpdesk Images* folder or the files in it. Tickets would show a "could not load
   the screenshot" message. A file deleted by mistake can usually be restored from the Drive **Trash**.
-- File names are random. Staff look at images through the helpdesk, not by browsing the Drive folder.
+- **Folder layout:** inside *Aakar Helpdesk Images* the app creates `Department / Person's name /` folders by itself, e.g.
+  `Production / Ravi Patil / AF-1001_screenshot_ab12cd34.webp` (a screenshot) or
+  `Production / Ravi Patil / AF-1001_report_9f3a21bc.pdf` (a file support sent). Files belong to the person who raised
+  the ticket, so everything about one employee sits together. If a user later changes department or name, new files go
+  to the new folder; old files stay where they are and still open normally. Please do not rename or move these folders.
+- Staff still open files through the helpdesk, not by browsing the Drive folder.
 - **Backups:** the images live in Google, so your server backup only needs the database. If you lost the database, the
   images would stay in Drive but nothing would link them to tickets, so keep the database backups.
 - **Renewing the login:** the token stops working if someone removes the app's access

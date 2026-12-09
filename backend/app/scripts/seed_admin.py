@@ -13,6 +13,7 @@ from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.models import User
 from app.security import hash_password
+from app.services.usernames import suggest_username
 
 
 def create_admin(db: Session, name: str, email: str, password: str) -> tuple[User, bool]:
@@ -21,7 +22,7 @@ def create_admin(db: Session, name: str, email: str, password: str) -> tuple[Use
     if existing:
         return existing, False
     admin = User(
-        name=name, email=email, department="IT", password_hash=hash_password(password),
+        name=name, username=suggest_username(db, "admin"), email=email, department="IT", password_hash=hash_password(password),
         role="admin", account_status="approved",
     )
     db.add(admin)

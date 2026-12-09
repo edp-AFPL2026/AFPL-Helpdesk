@@ -1,10 +1,14 @@
 const BASE = import.meta.env.VITE_API_URL || '';
-const TOKEN_KEY = 'af_token';
+
+// ── Access token: memory only (never localStorage / sessionStorage) ──────────
+// Keeping it in memory means XSS cannot read it; the page losing it on a hard
+// refresh is fine — the HttpOnly refresh cookie silently restores the session.
+let _accessToken = null;
 
 export const tokenStore = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (t) => localStorage.setItem(TOKEN_KEY, t),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+  get: () => _accessToken,
+  set: (t) => { _accessToken = t; },
+  clear: () => { _accessToken = null; },
 };
 
 export class ApiError extends Error {
@@ -23,6 +27,37 @@ function errorMessage(data, status) {
   return `Request failed (${status})`;
 }
 
+// ── Refresh lock — only ONE /refresh call runs at a time ─────────────────────
+// All concurrent 401s join the same Promise so we never rotate the token twice.
+let _refreshPromise = null;
+
+async function _doRefresh() {
+  if (_refreshPromise) return _refreshPromise;   // already in-flight — join it
+
+  _refreshPromise = fetch(`${BASE}/api/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',                       // sends the HttpOnly cookie
+  })
+    .then(async (res) => {
+      if (!res.ok) throw new ApiError('Session expired', 401);
+      const data = await res.json();
+      tokenStore.set(data.access_token);
+      return data.access_token;
+    })
+    .catch((err) => {
+      tokenStore.clear();
+      // Only navigate once — subsequent concurrent callers also catch here but
+      // window.location.assign is a no-op if the browser is already navigating.
+      window.location.assign('/login');
+      throw err;
+    })
+    .finally(() => {
+      _refreshPromise = null;                     // reset for the next expiry cycle
+    });
+
+  return _refreshPromise;
+}
+
 /**
  * api('/api/tickets', { method:'POST', form: FormData })   multipart
  * api('/api/x', { method:'POST', json:{...} })              JSON
@@ -30,35 +65,38 @@ function errorMessage(data, status) {
  * api('/api/tickets/1/pdf', { blob:true })                  binary
  */
 export async function api(path, { method = 'GET', json, form, urlencoded, blob = false } = {}) {
-  const headers = {};
-  const token = tokenStore.get();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const makeHeaders = (token) => {
+    const h = {};
+    if (token) h.Authorization = `Bearer ${token}`;
+    if (json !== undefined) h['Content-Type'] = 'application/json';
+    if (urlencoded) h['Content-Type'] = 'application/x-www-form-urlencoded';
+    return h;
+  };
 
   let body;
-  if (json !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    body = JSON.stringify(json);
-  } else if (form) {
-    body = form;
-  } else if (urlencoded) {
-    headers['Content-Type'] = 'application/x-www-form-urlencoded';
-    body = new URLSearchParams(urlencoded).toString();
+  if (json !== undefined) body = JSON.stringify(json);
+  else if (form) body = form;
+  else if (urlencoded) body = new URLSearchParams(urlencoded).toString();
+
+  const doFetch = (token) =>
+    fetch(BASE + path, { method, headers: makeHeaders(token), body, credentials: 'include' });
+
+  let res = await doFetch(tokenStore.get());
+
+  // ── Silent refresh on 401 (not for login itself) ──────────────────────────
+  if (res.status === 401 && !path.includes('/api/auth/login') && !path.includes('/api/auth/refresh')) {
+    let newToken;
+    try {
+      newToken = await _doRefresh();              // waits if another tab already started
+    } catch {
+      throw new ApiError('Session expired. Please sign in again.', 401);
+    }
+    res = await doFetch(newToken);               // retry with fresh token
   }
 
-  const res = await fetch(BASE + path, { method, headers, body });
-
-  if (res.status === 401 && token && !path.startsWith('/api/auth/login')) {
-    tokenStore.clear();
-    window.location.assign('/login');
-    throw new ApiError('Session expired. Please sign in again.', 401);
-  }
   if (!res.ok) {
     let data = null;
-    try {
-      data = await res.json();
-    } catch {
-      /* not JSON */
-    }
+    try { data = await res.json(); } catch { /* not JSON */ }
     throw new ApiError(errorMessage(data, res.status), res.status);
   }
   if (blob) return res.blob();

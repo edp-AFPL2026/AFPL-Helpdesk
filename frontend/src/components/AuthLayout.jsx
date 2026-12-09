@@ -2,44 +2,77 @@ import { useState } from 'react';
 import logo from '../assets/logo.png';
 import Icon from './icons.jsx';
 
-const POINTS = [
-  ['tickets', 'Raise an IT ticket', 'Describe the problem, attach a screenshot, and it goes straight to the right support person.'],
-  ['hall', 'Book a conference hall', 'See which halls are free and request a slot, once or on repeat.'],
-  ['monitor', 'Get help on your screen', 'Support can connect to your PC, but only after you say yes.'],
+export const COMPANY = 'Aakar Foundry Pvt. Ltd.';
+
+// What the left panel sells, in one glance: three things this app actually does, each with a plain
+// benefit line rather than a feature name - a quick "here's why you're here" for anyone signing in.
+const FEATURES = [
+  { icon: 'tickets', title: 'IT support tickets', text: 'Report a problem in a minute — it reaches the right engineer.' },
+  { icon: 'monitor', title: 'Assets & AMC tracking', text: "See what's yours, and when its cover is due." },
+  { icon: 'hall', title: 'Conference hall booking', text: 'See what’s free and reserve a slot, once or on repeat.' },
 ];
 
-/** Split-screen frame shared by the sign-in and sign-up pages. */
+/** Sign-in scene — a full-bleed, dark navy panel on the left carrying the brand, a one-line "why
+ * this app" eyebrow + headline, and three feature cards; a plain light panel on the right holding
+ * just an elevated white card with the form. A thin warm stripe runs across the very top of both. */
 export default function AuthLayout({ children }) {
+  const year = new Date().getFullYear();
   return (
-    <div className="auth-split">
-      <section className="auth-brand">
-        <div className="auth-logo">
-          <img src={logo} alt="Aakar Foundry" />
-          <div>
-            <b>Aakar Foundry</b>
-            <span>IT Support &amp; Facility Management</span>
+    <div className="lg">
+      <div className="lg-topbar" aria-hidden="true" />
+      <div className="lg-grid">
+        <aside className="lg-side" aria-hidden="true">
+          <div className="lg-side-glow" aria-hidden="true" />
+
+          <div className="lg-side-top">
+            <div className="lg-brand">
+              <span className="lg-badge"><img src={logo} alt="Aakar Foundry" /></span>
+              <span className="lg-brand-text">
+                <b>Aakar Foundry Pvt. Ltd.</b>
+                <span>IT Helpdesk</span>
+              </span>
+            </div>
+
+            <div className="lg-eyebrow"><i aria-hidden="true" /> Employee self-service portal</div>
+            <p className="lg-marketing">
+              IT support and
+              <br />
+              facilities, in one place.
+            </p>
+            <p className="lg-about">
+              Raise tickets, track your assets and AMC, and book conference halls — from any
+              device on the company network.
+            </p>
+
+            <ul className="lg-features">
+              {FEATURES.map((f) => (
+                <li key={f.title}>
+                  <span className="lg-feature-icon" aria-hidden="true"><Icon name={f.icon} size={16} /></span>
+                  <span>
+                    <b>{f.title}</b>
+                    <span>{f.text}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
-        </div>
-        <div className="auth-pitch">
-          <h2>Something broken? Tell us here.</h2>
-          <p>One place for IT problems and meeting rooms, for everyone at Aakar Foundry.</p>
-          <ul className="auth-points">
-            {POINTS.map(([icon, title, text]) => (
-              <li key={title}>
-                <span className="ico">
-                  <Icon name={icon} />
-                </span>
-                <div>
-                  <b>{title}</b>
-                  <span>{text}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="auth-copy">© Aakar Foundry Pvt Ltd</div>
-      </section>
-      <section className="auth-form-side">{children}</section>
+
+          <div className="lg-side-foot">
+            <span>© {year} {COMPANY}</span>
+            <span>Accessible from the company network only</span>
+          </div>
+        </aside>
+
+        <main className="lg-main">
+          <div className="lg-card">
+            <h1 className="lg-heading">Sign in</h1>
+            {children}
+          </div>
+          <p className="lg-trust">
+            <Icon name="lock" size={13} /> Authorized employees only · sign-in activity is recorded
+          </p>
+        </main>
+      </div>
     </div>
   );
 }

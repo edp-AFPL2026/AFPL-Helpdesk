@@ -1,0 +1,44 @@
+# ---- secrets: never commit these ----
+.env
+.env.*
+!.env.example
+!*.env.example
+firebase_key.json
+*firebase*key*.json
+*-adminsdk-*.json
+service-account*.json
+client_secret*.json
+*.pem
+*.pfx
+*.key
+
+# ---- Python / backend ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# ---- data and logs ----
+*.db
+*.sqlite
+*.sqlite3
+uploads/
+*.log
+api.log
+api.err.log
+
+# ---- frontend ----
+node_modules/
+dist/
+.vite/
+
+# ---- editor / OS ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+runtime_cache/

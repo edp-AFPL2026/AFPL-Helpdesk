@@ -1,11 +1,18 @@
 import { useState } from 'react';
 import { api, qs } from '../api.js';
-import BookingTable from '../components/BookingTable.jsx';
-import { ErrorBox, Loading, Success, useFetch } from '../components/ui.jsx';
+import BookingTable, { isOver } from '../components/BookingTable.jsx';
+import { ErrorBox, Loading, Pagination, Success, useFetch } from '../components/ui.jsx';
+import FilterBar from '../components/FilterBar.jsx';
+import Select from '../components/Select.jsx';
 
 export default function AdminBookings() {
   const [status, setStatus] = useState('pending');
-  const { data, error, loading, reload } = useFetch(() => api('/api/bookings' + qs({ status, limit: 200 })), [status]);
+  const [offset, setOffset] = useState(0);
+  const [limit, setLimit] = useState(25);
+  const { data, error, loading, reload } = useFetch(
+    () => api('/api/bookings' + qs({ status, limit, offset })),
+    [status, limit, offset]
+  );
   const [msg, setMsg] = useState({ error: '', ok: '' });
 
   const decide = async (b, action) => {
@@ -37,48 +44,57 @@ export default function AdminBookings() {
         </div>
       </div>
       <div className="card">
-        <div className="inline-filters">
+        <FilterBar>
           <div>
             <label>Status</label>
-            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <Select value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
               <option value="">All</option>
               <option value="pending">Pending</option>
               <option value="approved">Approved</option>
               <option value="rejected">Rejected</option>
               <option value="cancelled">Cancelled</option>
-            </select>
+            </Select>
           </div>
-        </div>
+        </FilterBar>
         <ErrorBox error={error || msg.error} />
         <Success message={msg.ok} />
         {loading && !data ? (
           <Loading />
         ) : (
           data && (
-            <BookingTable
-              items={data}
-              showRequester
-              onChanged={reload}
-              actions={(b) => (
-                <div className="row">
-                  {b.status === 'pending' && (
-                    <>
-                      <button className="ok sm" onClick={() => decide(b, 'approve')}>
-                        Approve
+            <>
+              <BookingTable
+                items={data.items}
+                showRequester
+                onChanged={reload}
+                actions={(b) => (
+                  <div className="row">
+                    {b.status === 'pending' && (
+                      <>
+                        <button className="ok sm" onClick={() => decide(b, 'approve')}>
+                          Approve
+                        </button>
+                        <button className="danger sm" onClick={() => decide(b, 'reject')}>
+                          Reject
+                        </button>
+                      </>
+                    )}
+                    {(b.status === 'pending' || b.status === 'approved') && !isOver(b) && (
+                      <button className="secondary sm" onClick={() => decide(b, 'cancel')}>
+                        Cancel
                       </button>
-                      <button className="danger sm" onClick={() => decide(b, 'reject')}>
-                        Reject
-                      </button>
-                    </>
-                  )}
-                  {(b.status === 'pending' || b.status === 'approved') && (
-                    <button className="secondary sm" onClick={() => decide(b, 'cancel')}>
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              )}
-            />
+                    )}
+                  </div>
+                )}
+              />
+              <Pagination
+                total={data.total}
+                limit={limit}
+                offset={offset}
+                onChange={setOffset}
+                onLimitChange={(n) => { setLimit(n); setOffset(0); }}
+              />
+            </>
           )
         )}
       </div>

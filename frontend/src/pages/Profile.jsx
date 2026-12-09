@@ -1,15 +1,19 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, tokenStore } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { ErrorBox, Success } from '../components/ui.jsx';
+import { DepartmentSelect, ErrorBox, Success, useSettings } from '../components/ui.jsx';
 
-const FIELDS = [
-  ['name', 'Name', 'old_name'],
-  ['email', 'Email', 'old_email'],
-  ['department', 'Department', 'old_department'],
-];
+
+const TOOLS = { rustdesk: 'RustDesk' };
+const ROLE_LABEL = { admin: 'Administrator', support: 'IT Support', hod: 'Head of Department', user: 'User' };
+const PERM_LABEL = {
+  hall_manager: 'Hall Manager', asset_manager: 'Asset Manager', is_support: 'Support (HOD)',
+  can_create_assets: 'Create Assets', can_create_amc: 'Create AMC',
+  can_create_license: 'Create License', can_create_vendor: 'Create Vendor',
+};
 
 export default function Profile() {
+  const { settings } = useSettings();
   const { user, setUser } = useAuth();
   const isAdmin = user.role === 'admin';
   const [f, setF] = useState({
@@ -17,10 +21,12 @@ export default function Profile() {
     email: user.email,
     department: user.department,
     remote_id: user.remote_id || '',
+    remote_password: '',
+    clear_remote_password: false,
     current_password: '',
     new_password: '',
+    confirm_password: '',
   });
-  const [req, setReq] = useState(null); // waiting (or last rejected) change request
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
   const [busy, setBusy] = useState(false);
@@ -32,7 +38,6 @@ export default function Profile() {
       setUser(u);
       setF((old) => ({ ...old, name: u.name, email: u.email, department: u.department, remote_id: u.remote_id || '' }));
     }).catch(() => {});
-    api('/api/auth/me/change-request').then(setReq).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -41,16 +46,24 @@ export default function Profile() {
     setError('');
     setOk('');
     setBusy(true);
-    const payload = { name: f.name, email: f.email, department: f.department, remote_id: f.remote_id };
+    const payload = { name: f.name, remote_id: f.remote_id };
+    if (isAdmin) Object.assign(payload, { email: f.email, department: f.department });
+    if (f.clear_remote_password) payload.remote_password = '';
+    else if (f.remote_password) payload.remote_password = f.remote_password;
     if (f.new_password) {
+      if (f.new_password !== f.confirm_password) {
+        setError('New passwords do not match.');
+        setBusy(false);
+        return;
+      }
       payload.current_password = f.current_password;
       payload.new_password = f.new_password;
     }
     try {
       const res = await api('/api/auth/me', { method: 'PATCH', json: payload });
+      if (res.access_token) tokenStore.set(res.access_token); // password changed: the old login was cancelled
       setUser(res.user);
-      setReq(res.request);
-      setF({ ...f, name: res.user.name, email: res.user.email, department: res.user.department, current_password: '', new_password: '' });
+      setF({ ...f, name: res.user.name, email: res.user.email, department: res.user.department, current_password: '', new_password: '', confirm_password: '', remote_password: '', clear_remote_password: false });
       setOk(res.message);
     } catch (err) {
       setError(err.message);
@@ -59,50 +72,17 @@ export default function Profile() {
     }
   };
 
-  const withdraw = async () => {
-    try {
-      await api('/api/auth/me/change-request', { method: 'DELETE' });
-      setReq(null);
-      setOk('Request withdrawn.');
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  const changes = req ? FIELDS.filter(([k]) => req[k]) : [];
-
   return (
-    <div style={{ maxWidth: 580 }}>
+    <div style={{ maxWidth: 580, margin: '0 auto' }}>
       <div className="page-head">
         <div>
           <h1>My Profile</h1>
           <span className="muted">
-            role: {user.role}
-            {user.sub_types.length > 0 && ` · ${user.sub_types.join(', ')}`}
+            {ROLE_LABEL[user.role] || user.role}
+            {user.sub_types && user.sub_types.length > 0 && ` · ${user.sub_types.map((t) => PERM_LABEL[t] || t).join(', ')}`}
           </span>
         </div>
       </div>
-
-      {req && req.status === 'pending' && (
-        <div className="alert info">
-          <b>Waiting for admin approval.</b> Your details stay as they are until then.
-          <ul style={{ margin: '6px 0' }}>
-            {changes.map(([k, label, old]) => (
-              <li key={k}>
-                {label}: {req[old]} → <b>{req[k]}</b>
-              </li>
-            ))}
-          </ul>
-          <button type="button" className="secondary sm" onClick={withdraw}>
-            Withdraw request
-          </button>
-        </div>
-      )}
-      {req && req.status === 'rejected' && (
-        <div className="alert error">
-          The admin did not approve your last change{req.admin_remarks ? `: ${req.admin_remarks}` : '.'}
-        </div>
-      )}
 
       <form className="card" onSubmit={save}>
         <ErrorBox error={error} />
@@ -112,22 +92,66 @@ export default function Profile() {
           <input value={f.name} onChange={set('name')} required minLength={2} />
         </div>
         <div className="field">
-          <label>Email (used to sign in)</label>
-          <input type="email" value={f.email} onChange={set('email')} required />
+          <label>Username (you sign in with this)</label>
+          <input value={user.username || ''} disabled />
+        </div>
+        <div className="field">
+          <label>Email</label>
+          <input type="email" value={f.email} onChange={set('email')} required disabled={!isAdmin} />
         </div>
         <div className="field">
           <label>Department</label>
-          <input value={f.department} onChange={set('department')} required minLength={2} />
+          {isAdmin ? (
+            <DepartmentSelect value={f.department} onChange={set('department')} current={user.department} />
+          ) : (
+            <input value={user.department} disabled />
+          )}
         </div>
         {!isAdmin && (
           <div className="muted small" style={{ marginBottom: 14 }}>
-            Changes to your name, email or department are sent to the admin for approval.
+            To change your email or department, please contact the admin.
           </div>
         )}
-        <div className="field">
-          <label>Remote tool ID (RustDesk / AnyDesk)</label>
-          <input value={f.remote_id} onChange={set('remote_id')} placeholder="Saved to pre-fill remote assistance consent" />
+        {(!settings || settings.remote_tool !== 'quickassist') && (
+          <>
+        <h3 style={{ marginTop: 20 }}>Remote assistance</h3>
+        <div className="muted small" style={{ marginBottom: 4, marginTop: -4 }}>
+          The ID and password save immediately when you click Save changes (stored encrypted).
         </div>
+        <div className="muted small" style={{ marginBottom: 10 }}>
+          Save your {TOOLS[settings && settings.remote_tool] || 'remote tool'} ID and password once. When you agree to a remote session they are filled in
+          for you, and only the support member you agreed to can see them, only during that session.
+        </div>
+        <div className="grid2">
+          <div className="field">
+            <label>{TOOLS[settings && settings.remote_tool] || 'Remote tool'} ID</label>
+            <input value={f.remote_id} onChange={set('remote_id')} placeholder="e.g. 123 456 789" />
+          </div>
+          <div className="field">
+            <label>{TOOLS[settings && settings.remote_tool] || 'Remote tool'} password</label>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={f.remote_password}
+              onChange={(e) => setF({ ...f, remote_password: e.target.value, clear_remote_password: false })}
+              maxLength={64}
+              placeholder={user.has_remote_password ? 'Saved. Type a new one to replace it' : 'The permanent password you set in the tool'}
+            />
+            {user.has_remote_password && (
+              <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6, fontWeight: 400 }}>
+                <input
+                  type="checkbox"
+                  style={{ width: 'auto' }}
+                  checked={f.clear_remote_password}
+                  onChange={(e) => setF({ ...f, clear_remote_password: e.target.checked, remote_password: '' })}
+                />
+                Remove my saved password
+              </label>
+            )}
+          </div>
+        </div>
+          </>
+        )}
         <h3 style={{ marginTop: 20 }}>Change password</h3>
         <div className="field">
           <label>Current password</label>
@@ -137,8 +161,11 @@ export default function Profile() {
           <label>New password (min 8 characters)</label>
           <input type="password" autoComplete="new-password" value={f.new_password} onChange={set('new_password')} minLength={8} maxLength={72} />
         </div>
-        <button disabled={busy}>{busy ? 'Saving…' : isAdmin ? 'Save changes' : 'Save / send for approval'}</button>
-        <div className="muted small" style={{ marginTop: 8 }}>The remote tool ID and password save straight away.</div>
+        <div className="field">
+          <label>Confirm new password</label>
+          <input type="password" autoComplete="new-password" value={f.confirm_password} onChange={set('confirm_password')} maxLength={72} />
+        </div>
+        <button disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
       </form>
     </div>
   );

@@ -2,6 +2,10 @@ import { Fragment, useState } from 'react';
 import { api } from '../api.js';
 import { Badge, ErrorBox, fmtDay, hhmm } from './ui.jsx';
 
+/** Has this booking's end time passed (browser clock)? */
+export const isOver = (b) => new Date(`${b.date}T${b.end_time}`) <= new Date();
+const shownStatus = (b) => (b.status === 'approved' && isOver(b) ? 'completed' : b.status);
+
 const REPEAT_TEXT = { daily: 'every day', weekdays: 'every weekday', weekly: 'every week', monthly: 'every month' };
 
 /** Every date of a repeating booking, each with its own Cancel button. */
@@ -35,8 +39,8 @@ function SeriesDates({ seriesId, onChanged, colSpan }) {
           <div className="chips" style={{ gap: 8 }}>
             {rows.map((b) => (
               <span className="chip" key={b.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', opacity: b.status === 'cancelled' || b.status === 'rejected' ? 0.55 : 1 }}>
-                {fmtDay(b.date)} <Badge kind={`bk-${b.status}`}>{b.status}</Badge>
-                {(b.status === 'pending' || b.status === 'approved') && b.date >= new Date().toLocaleDateString('en-CA') && (
+                {fmtDay(b.date)} <Badge kind={`bk-${shownStatus(b)}`}>{shownStatus(b)}</Badge>
+                {(b.status === 'pending' || b.status === 'approved') && !isOver(b) && (
                   <button type="button" className="danger sm" style={{ padding: '0 6px' }} onClick={() => cancelOne(b)}>
                     ✕
                   </button>
@@ -56,7 +60,7 @@ export default function BookingTable({ items, showRequester = false, actions, on
   if (!items.length) return <div className="empty">No bookings found.</div>;
   const cols = 6 + (showRequester ? 1 : 0) + (actions ? 1 : 0);
   return (
-    <div className="table-wrap">
+    <div className="table-wrap tt-scroll">
       <table>
         <thead>
           <tr>
@@ -105,7 +109,7 @@ export default function BookingTable({ items, showRequester = false, actions, on
                   </td>
                   <td>{b.attendees}</td>
                   <td>
-                    <Badge kind={`bk-${b.status}`}>{b.status}</Badge>
+                    <Badge kind={`bk-${shownStatus(b)}`}>{shownStatus(b)}</Badge>
                   </td>
                   {actions && <td>{actions(b)}</td>}
                 </tr>

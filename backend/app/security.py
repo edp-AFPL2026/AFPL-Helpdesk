@@ -1,3 +1,6 @@
+import hashlib
+import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -20,9 +23,9 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, role: str) -> str:
+def create_access_token(user_id: int, role: str, version: int = 0) -> str:
     exp = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
-    return jwt.encode({"sub": str(user_id), "role": role, "exp": exp}, settings.jwt_secret, algorithm=ALGORITHM)
+    return jwt.encode({"sub": str(user_id), "role": role, "tv": version or 0, "exp": exp}, settings.jwt_secret, algorithm=ALGORITHM)
 
 
 def decode_token(token: str) -> dict | None:
@@ -30,3 +33,19 @@ def decode_token(token: str) -> dict | None:
         return jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
     except jwt.PyJWTError:
         return None
+
+
+# ── Refresh token helpers ────────────────────────────────────────────────────
+
+def generate_refresh_token() -> str:
+    """32 cryptographically random bytes → 64-char hex string stored in an HttpOnly cookie."""
+    return secrets.token_hex(32)
+
+
+def hash_refresh_token(raw: str) -> str:
+    """SHA-256 of the raw token — only the hash is stored in the DB (never the plaintext)."""
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def new_family_id() -> str:
+    return str(uuid.uuid4())
