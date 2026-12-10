@@ -190,9 +190,11 @@ def set_hod_support(user_id: int, data: HodSupportIn, db: Session = Depends(get_
         raise HTTPException(400, "Approve this account first")
     user.is_support = data.enabled
     if data.enabled:
-        user.set_sub_types(check_names(db, data.sub_types, user.sub_types))
+        user.set_sub_types(check_names(db, data.sub_types, user.sub_types, department=user.department))
+        user.can_post_notices = data.can_post_notices
     else:
         user.set_sub_types([])
+        user.can_post_notices = False
     db.commit()
     db.refresh(user)
     return user
@@ -224,8 +226,9 @@ def change_role(
     if data.role.value == "support":
         user.role = "support"
         user.availability = "available"
-        user.set_sub_types(check_names(db, data.sub_types, user.sub_types))
+        user.set_sub_types(check_names(db, data.sub_types, user.sub_types, department=user.department))
         user.is_support = False  # meaningless outside "hod"; keep it tidy
+        user.can_post_notices = data.can_post_notices
     else:
         if was_support_capable and data.role.value != old_role:
             user.set_sub_types([])
@@ -255,6 +258,8 @@ def change_role(
             user.set_sub_types([])  # HOD and user carry no sub-types
         if data.role.value != "hod":
             user.is_support = False  # meaningless outside "hod"; keep it tidy
+        if was_support_capable and data.role.value != old_role:
+            user.can_post_notices = False  # meaningless once they're no longer support-capable
         user.role = data.role.value  # "user" or "hod"
     user.token_version = (user.token_version or 0) + 1
     audit.log(db, admin, "role_changed", f"{user.name} ({user.username}) is now {user.role}")
@@ -344,17 +349,19 @@ def create_support(data: SupportCreate, db: Session = Depends(get_db), admin: Us
     """Admin creates Support accounts only (never Admin). They are approved immediately."""
     email = data.email.lower()
     username = check_new_username(db, data.username) if data.username and data.username.strip() else suggest_username(db, data.name)
+    department = check_department(db, data.department)
     user = User(
         name=data.name.strip(),
         username=username,
         email=email,
-        department=check_department(db, data.department),
+        department=department,
         password_hash=hash_password(data.password),
         role="support",
         account_status="approved",
         availability="available",
+        can_post_notices=data.can_post_notices,
     )
-    user.set_sub_types(check_names(db, data.sub_types))
+    user.set_sub_types(check_names(db, data.sub_types, department=department))
     db.add(user)
     audit.log(db, admin, "account_created", f"{user.name} ({user.username}), support")
     db.commit()
@@ -369,8 +376,8 @@ def list_support(db: Session = Depends(get_db)):
     counts = open_ticket_counts(db, [m.id for m in members])
     return [
         SupportWorkload(
-            id=m.id, name=m.name, username=m.username, email=m.email, sub_types=m.sub_types,
-            availability=m.availability, open_tickets=counts.get(m.id, 0),
+            id=m.id, name=m.name, username=m.username, email=m.email, department=m.department, sub_types=m.sub_types,
+            availability=m.availability, open_tickets=counts.get(m.id, 0), can_post_notices=bool(m.can_post_notices),
         )
         for m in members
     ]
@@ -383,9 +390,11 @@ def update_support(user_id: int, data: SupportUpdate, db: Session = Depends(get_
     if user.role != "support":
         raise HTTPException(400, "This person is not a support member")
     if data.sub_types is not None:
-        user.set_sub_types(check_names(db, data.sub_types, user.sub_types))
+        user.set_sub_types(check_names(db, data.sub_types, user.sub_types, department=user.department))
     if data.availability is not None:
         user.availability = data.availability.value
+    if data.can_post_notices is not None:
+        user.can_post_notices = data.can_post_notices
     if user.role == "support" and not user.sub_types:
         raise HTTPException(400, "A support member needs at least one sub-type")
     db.commit()

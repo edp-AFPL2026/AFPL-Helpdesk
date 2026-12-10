@@ -294,7 +294,7 @@ export function Pagination({ total, limit, offset, onChange, onLimitChange }) {
         Showing {offset + 1}–{Math.min(total, offset + limit)} of {total}
       </span>
       {onLimitChange && (
-        <label className="row small muted" style={{ gap: 6, fontWeight: 'normal', marginRight: 'auto', marginLeft: 16 }}>
+        <label className="row small muted pagination-limit" style={{ gap: 6, fontWeight: 'normal' }}>
           Rows per page
           <Select
             value={limit}

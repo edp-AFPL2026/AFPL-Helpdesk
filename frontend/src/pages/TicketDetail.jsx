@@ -19,6 +19,7 @@ import {
   fmtDateTime,
   fmtDay,
   parseDate,
+  useCategories,
   useFetch,
   useSettings,
 } from '../components/ui.jsx';
@@ -65,8 +66,30 @@ export default function TicketDetail() {
   const [rejectNote, setRejectNote] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
 
-  // admin only: list of support members for reassignment
-  const team = useFetch(() => (user.role === 'admin' ? api('/api/admin/support') : Promise.resolve([])), [user.role]);
+  // Who may reassign: admin always, anywhere. A plain support member only on a ticket that is already
+  // theirs, or still unassigned in a category they personally cover (picking it up). A Department-Support-
+  // HOD instead has oversight of their whole department's queue - any ticket whose category belongs to
+  // their department, including one a teammate already holds - matching the backend's /reassign.
+  const isHodSupport = user.role === 'hod' && user.is_support;
+  const isSupportCapableUser = user.role === 'support' || isHodSupport;
+  const { items: categoryItems } = useCategories();
+  const ticketData = t; // may still be undefined on first render - this hook must run every render regardless
+  const canReassign = user.role === 'admin' || (
+    isSupportCapableUser && !!ticketData && (
+      isHodSupport
+        ? (categoryItems.find((c) => c.name === ticketData.category)?.department || '').trim().toLowerCase() === (user.department || '').trim().toLowerCase()
+        : (user.sub_types || []).includes(ticketData.category) && (!ticketData.assigned_to || ticketData.assigned_to.id === user.id)
+    )
+  );
+  const team = useFetch(() => {
+    if (user.role === 'admin') return api('/api/admin/support');
+    if (canReassign && ticketData) {
+      return api(`/api/tickets/${ticketData.id}/reassign-options`).then((rows) =>
+        rows.map((r) => ({ id: r.support_id, name: r.support_name, sub_types: r.sub_types, availability: r.availability, open_tickets: r.open_tickets }))
+      );
+    }
+    return Promise.resolve([]);
+  }, [user.role, canReassign, ticketData?.id]);
   const [reassignTo, setReassignTo] = useState('');
   const [priorityPick, setPriorityPick] = useState('');
   const [targetDatePick, setTargetDatePick] = useState('');
@@ -674,7 +697,7 @@ export default function TicketDetail() {
             </div>
           )}
 
-          {(statusOptions.length > 0 || isAssignee || user.role === 'admin') && (
+          {(statusOptions.length > 0 || isAssignee || user.role === 'admin' || canReassign) && (
             <div className="card">
               <h2>Manage ticket</h2>
               {statusOptions.length > 0 && (
@@ -716,7 +739,7 @@ export default function TicketDetail() {
                   <div className="muted small" style={{ marginTop: 4 }}>Overdue tracking (like Jira) counts the days past this date while the ticket is still open. Only an admin can change it.</div>
                 </div>
               )}
-              {user.role === 'admin' && (
+              {canReassign && (
                 <div className="field">
                   <label>Reassign to</label>
                   <div className="row">
@@ -724,7 +747,7 @@ export default function TicketDetail() {
                       <option value="">Select support member…</option>
                       {reassignOptions.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.name} ({m.sub_types.join(', ')}) · {m.open_tickets} open
+                          {m.id === user.id ? 'Myself' : m.name} ({m.sub_types.join(', ')}) · {m.open_tickets} open
                           {m.availability === 'on_leave' ? ' · ON LEAVE' : ''}
                         </option>
                       ))}
@@ -733,6 +756,11 @@ export default function TicketDetail() {
                       Reassign
                     </button>
                   </div>
+                  {user.role !== 'admin' && (
+                    <div className="muted small" style={{ marginTop: 4 }}>
+                      {ticketData.assigned_to ? 'Hand this ticket off to a teammate.' : 'Pick up this ticket for yourself, or assign it to a teammate.'}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -390,7 +390,10 @@ export default function AdminDashboard() {
           <div className="grid2">
             <div className="card">
               <h2>{filters.department ? `${filters.department} — tickets by category` : 'Tickets by category'}</h2>
-              <CategoryBars rows={data.byCategory || []} />
+              <CategoryBars
+                rows={data.byCategory || []}
+                onCategoryClick={(category) => navigate(`/admin/tickets?category=${encodeURIComponent(category)}`)}
+              />
             </div>
             <div className="card">
               <h2>Tickets by person</h2>
@@ -432,7 +435,12 @@ export default function AdminDashboard() {
                   <div className="muted small" style={{ marginBottom: 4 }}>
                     {person.person.name} · {personView === 'assigned' ? 'complaints assigned to them to resolve' : 'complaints they raised'}
                   </div>
-                  <StatusPie counters={person[personView]} />
+                  <StatusPie
+                    counters={person[personView]}
+                    onSliceClick={personView === 'assigned'
+                      ? (status) => navigate(`/admin/tickets?status=${encodeURIComponent(status)}&support_id=${person.person.id}`)
+                      : undefined}
+                  />
                 </>
               )}
             </div>

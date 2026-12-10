@@ -29,6 +29,7 @@ const Profile = lazy(() => import('./pages/Profile.jsx'));
 const AssignedTickets = lazy(() => import('./pages/TicketLists.jsx').then((m) => ({ default: m.AssignedTickets })));
 const MyTickets = lazy(() => import('./pages/TicketLists.jsx').then((m) => ({ default: m.MyTickets })));
 const DepartmentTickets = lazy(() => import('./pages/TicketLists.jsx').then((m) => ({ default: m.DepartmentTickets })));
+const DepartmentComplaints = lazy(() => import('./pages/TicketLists.jsx').then((m) => ({ default: m.DepartmentComplaints })));
 const NewTicket = lazy(() => import('./pages/NewTicket.jsx'));
 const TicketDetail = lazy(() => import('./pages/TicketDetail.jsx'));
 const Halls = lazy(() => import('./pages/Halls.jsx'));
@@ -83,7 +84,7 @@ const NotFound = lazy(() => import('./pages/NotFound.jsx'));
  * follows or types a direct URL they can't use should see why, not just land somewhere unexpected. */
 const isITSupport = (user) => user?.role === 'support' && user?.department?.toLowerCase() === 'it';
 
-function Guard({ roles, hallStaff, assetStaff, assetRead, amcRead, myAssets, myAssetsDash, supportStaff, hodLicense, licenseCreate, vendorCreate, ticketsDash, amcDash, licenseDash, itSupport, children }) {
+function Guard({ roles, hallStaff, assetStaff, assetRead, amcRead, myAssets, myAssetsDash, supportStaff, noticesAccess, hodLicense, licenseCreate, vendorCreate, ticketsDash, amcDash, licenseDash, itSupport, children }) {
   const { user, loading } = useAuth();
   if (loading) return <Loading />;
   if (!user) return <Navigate to="/login" replace />;
@@ -100,6 +101,9 @@ function Guard({ roles, hallStaff, assetStaff, assetRead, amcRead, myAssets, myA
     (myAssetsDash && (user.role === 'admin' || user.is_asset_manager || user.can_create_assets || user.can_view_my_assets)) ||
     // a plain support member, or a HOD the admin has also made a support member
     (supportStaff && (user.role === 'support' || (user.role === 'hod' && user.is_support))) ||
+    // system notices: admin always, a support member/Department-Support-HOD only with the permission the
+    // admin separately granted them at support-user creation (or edit) - not automatic for the role
+    (noticesAccess && (user.role === 'admin' || ((user.role === 'support' || (user.role === 'hod' && user.is_support)) && user.can_post_notices))) ||
     // HOD read-only view of a license detail (backend enforces department match)
     (hodLicense && user.role === 'hod') ||
     // someone granted "create license" can reach the license create form
@@ -111,7 +115,7 @@ function Guard({ roles, hallStaff, assetStaff, assetRead, amcRead, myAssets, myA
     (amcDash && (user.role === 'admin' || user.is_asset_manager || user.can_view_amc_dashboard)) ||
     (licenseDash && (user.role === 'admin' || user.is_asset_manager || user.can_view_license_dashboard)) ||
     (itSupport && isITSupport(user));
-  if ((roles || hallStaff || assetStaff || assetRead || amcRead || myAssets || myAssetsDash || supportStaff || hodLicense || licenseCreate || vendorCreate || ticketsDash || amcDash || licenseDash || itSupport) && !allowed) {
+  if ((roles || hallStaff || assetStaff || assetRead || amcRead || myAssets || myAssetsDash || supportStaff || noticesAccess || hodLicense || licenseCreate || vendorCreate || ticketsDash || amcDash || licenseDash || itSupport) && !allowed) {
     return <AccessDenied />;
   }
   return children;
@@ -201,6 +205,14 @@ export default function App() {
           }
         />
         <Route
+          path="/department-complaints"
+          element={
+            <Guard roles={['hod']}>
+              <DepartmentComplaints />
+            </Guard>
+          }
+        />
+        <Route
           path="/department-approvals"
           element={
             <Guard roles={['hod']}>
@@ -221,7 +233,7 @@ export default function App() {
         <Route path="/admin/inbox" element={<Guard roles={['admin']}><AdminInbox /></Guard>} />
         <Route path="/admin/logs" element={<Guard roles={['admin']}><AdminLogs /></Guard>} />
         <Route path="/admin/remote-sessions" element={<Guard roles={['admin']} supportStaff><RemoteSessions /></Guard>} />
-        <Route path="/notices" element={<Guard roles={['admin']} supportStaff><Notices /></Guard>} />
+        <Route path="/notices" element={<Guard noticesAccess><Notices /></Guard>} />
         <Route path="/admin/halls" element={<Guard hallStaff><AdminHalls /></Guard>} />
         <Route path="/admin/bookings" element={<Guard hallStaff><AdminBookings /></Guard>} />
         <Route path="/admin/vendors" element={<Guard vendorCreate><AdminVendors /></Guard>} />

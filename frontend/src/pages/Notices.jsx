@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import { ErrorBox, Success, fmtDateTime, useFetch } from '../components/ui.jsx';
 
 /* ── severity config ───────────────────────────────────────────── */
@@ -82,14 +83,14 @@ export default function Notices() {
       {active.length > 0 && (
         <div className="card" style={{ marginTop: 20 }}>
           <div className="card-head"><h2>🔴 Active Notices ({active.length})</h2></div>
-          {active.map((n) => <NoticeRow key={n.id} n={n} onResolve={() => resolve(n.id)} onDelete={() => del(n.id)} />)}
+          <NoticeTable rows={active} onResolve={resolve} onDelete={del} />
         </div>
       )}
 
       {resolved.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
           <div className="card-head"><h2>✅ Resolved</h2><span className="muted small">Last 10</span></div>
-          {resolved.slice(0, 10).map((n) => <NoticeRow key={n.id} n={n} onDelete={() => del(n.id)} />)}
+          <NoticeTable rows={resolved.slice(0, 10)} onDelete={del} />
         </div>
       )}
 
@@ -102,39 +103,63 @@ export default function Notices() {
   );
 }
 
-/* ── notice row ────────────────────────────────────────────────── */
-function NoticeRow({ n, onResolve, onDelete }) {
-  const s = sev(n.severity || 'warning');
+/* ── notice table ──────────────────────────────────────────────── */
+function NoticeTable({ rows, onResolve, onDelete }) {
   return (
-    <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 14, alignItems: 'flex-start' }}>
-      <span style={{ fontSize: 20, flexShrink: 0 }}>{s.icon}</span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
-          <span style={{ fontWeight: 700 }}>{n.title}</span>
-          <span style={{ fontSize: 11, fontWeight: 600, background: s.chipBorder, color: s.text, borderRadius: 4, padding: '1px 7px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{s.label}</span>
-        </div>
-        <div className="muted small" style={{ marginBottom: 6, whiteSpace: 'pre-wrap' }}>{n.message}</div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
-          {n.eta && (
-            <span style={{ fontSize: 12, background: s.chip, border: `1px solid ${s.chipBorder}`, borderRadius: 5, padding: '2px 8px', color: s.text, fontWeight: 500 }}>
-              ⏱ {n.eta}
-            </span>
-          )}
-          {(n.start_date || n.end_date) && (
-            <span style={{ fontSize: 12, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 5, padding: '2px 8px', color: 'var(--muted)', fontWeight: 500 }}>
-              🗓 {fmtDate(n.start_date) || 'Now'} → {fmtDate(n.end_date) || 'Manual resolve'}
-            </span>
-          )}
-        </div>
-        <div className="muted small">
-          Posted by {n.created_by_name || 'IT Support'} · {fmtDateTime(n.created_at)}
-          {n.resolved_at && ` · Resolved ${fmtDateTime(n.resolved_at)} by ${n.resolved_by_name || '—'}`}
-        </div>
-      </div>
-      <div className="row" style={{ flexShrink: 0, gap: 6 }}>
-        {n.is_active && onResolve && <button className="secondary sm" onClick={onResolve}>Mark Resolved</button>}
-        <button className="secondary sm danger" onClick={onDelete}>Delete</button>
-      </div>
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Notice</th>
+            <th>Severity</th>
+            <th>ETA</th>
+            <th>Active window</th>
+            <th>Posted</th>
+            <th>{onResolve ? 'Actions' : 'Status'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((n) => {
+            const s = sev(n.severity || 'warning');
+            return (
+              <tr key={n.id}>
+                <td style={{ minWidth: 220, maxWidth: 360 }}>
+                  <div style={{ fontWeight: 700 }}>{n.title}</div>
+                  <div className="muted small" style={{ whiteSpace: 'pre-wrap' }}>{n.message}</div>
+                </td>
+                <td>
+                  <span style={{ fontSize: 11, fontWeight: 600, background: s.chipBorder, color: s.text, borderRadius: 4, padding: '1px 7px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>
+                    {s.icon} {s.label}
+                  </span>
+                </td>
+                <td className="small">{n.eta || '—'}</td>
+                <td className="muted small" style={{ whiteSpace: 'nowrap' }}>
+                  {fmtDate(n.start_date) || 'Now'} → {fmtDate(n.end_date) || 'Manual resolve'}
+                </td>
+                <td className="muted small" style={{ whiteSpace: 'nowrap' }}>
+                  {n.created_by_name || 'IT Support'}
+                  <div>{fmtDateTime(n.created_at)}</div>
+                </td>
+                <td>
+                  {onResolve ? (
+                    <div className="row" style={{ gap: 6 }}>
+                      <button className="secondary sm" onClick={() => onResolve(n.id)}>Mark Resolved</button>
+                      <button className="secondary sm danger" onClick={() => onDelete(n.id)}>Delete</button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="muted small" style={{ whiteSpace: 'nowrap' }}>
+                        {n.resolved_at ? `Resolved ${fmtDateTime(n.resolved_at)} by ${n.resolved_by_name || '—'}` : '—'}
+                      </div>
+                      <button className="secondary sm danger" style={{ marginTop: 4 }} onClick={() => onDelete(n.id)}>Delete</button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -150,6 +175,9 @@ function PostForm({ onDone }) {
   const [f, setF] = useState(empty);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const { user } = useAuth();
+  const viewerName = user?.name || 'there';
+  const viewerInitials = (user?.name || '?').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
   const setV = (k, v) => setF((p) => ({ ...p, [k]: v }));
 
@@ -314,63 +342,87 @@ function PostForm({ onDone }) {
           </div>
 
           {/* Dashboard preview frame */}
-          <div style={{ border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', background: 'var(--bg)' }}>
+          <div style={{
+            border: '1px solid var(--border)', borderRadius: 16, overflow: 'hidden',
+            background: 'var(--bg)', boxShadow: '0 8px 24px rgba(15,23,42,0.08), 0 1px 3px rgba(15,23,42,0.06)',
+          }}>
+            {/* fake browser/app chrome */}
+            <div style={{ height: 34, background: 'var(--surface2, #f1f5f9)', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', padding: '0 12px', gap: 6 }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#fca5a5' }} />
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#fde68a' }} />
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#86efac' }} />
+              <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--muted)', fontWeight: 500 }}>Dashboard</span>
+            </div>
+
             {/* fake hero bar */}
-            <div style={{ height: 60, background: 'linear-gradient(135deg, #1e3a5f 0%, #2e5d9e 100%)', display: 'flex', alignItems: 'center', padding: '0 16px', gap: 10 }}>
-              <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'rgba(255,255,255,0.2)' }} />
-              <div>
-                <div style={{ height: 10, width: 120, background: 'rgba(255,255,255,0.7)', borderRadius: 4 }} />
-                <div style={{ height: 8, width: 80, background: 'rgba(255,255,255,0.4)', borderRadius: 4, marginTop: 5 }} />
+            <div style={{ padding: '12px 16px', background: 'linear-gradient(135deg, #1e3a5f 0%, #2e5d9e 100%)', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{
+                width: 32, height: 32, borderRadius: '50%', background: 'rgba(255,255,255,0.18)', flexShrink: 0,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#fff',
+              }}>{viewerInitials}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>Welcome back, {viewerName}</div>
+                <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.65)', marginTop: 1 }}>Here's what's happening today</div>
               </div>
+              <div style={{
+                width: 28, height: 28, borderRadius: 8, background: 'rgba(255,255,255,0.14)', flexShrink: 0,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13,
+              }}>🔔</div>
             </div>
 
             {/* notice preview */}
-            <div style={{ padding: 12 }}>
+            <div style={{ padding: 14, background: 'var(--surface2, #f8fafc)' }}>
               <div style={{
-                background: `linear-gradient(135deg, ${activeSev.bg} 0%, ${activeSev.bg} 100%)`,
-                border: `1.5px solid ${activeSev.border}`,
-                borderLeft: `5px solid ${activeSev.border}`,
-                borderRadius: 10, padding: '12px 14px',
-                display: 'flex', gap: 10, alignItems: 'flex-start',
+                background: 'var(--surface, #fff)',
+                border: `1px solid ${activeSev.chipBorder}`,
+                borderLeft: `4px solid ${activeSev.border}`,
+                borderRadius: 12, padding: '14px 16px',
+                display: 'flex', gap: 12, alignItems: 'flex-start',
+                boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
               }}>
-                <span style={{ fontSize: 18, flexShrink: 0 }}>{activeSev.icon}</span>
+                <span style={{
+                  fontSize: 17, flexShrink: 0, width: 32, height: 32, borderRadius: '50%',
+                  background: activeSev.chip, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  border: `1px solid ${activeSev.chipBorder}`,
+                }}>{activeSev.icon}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 14, color: activeSev.text, marginBottom: 3 }}>
-                    {f.title || 'Notice Title'}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 4 }}>
+                    <span style={{ fontWeight: 700, fontSize: 14.5, color: 'var(--text, #1e293b)' }}>
+                      {f.title || 'Notice Title'}
+                    </span>
+                    <span style={{
+                      fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em',
+                      background: activeSev.chip, color: activeSev.text, border: `1px solid ${activeSev.chipBorder}`,
+                      borderRadius: 5, padding: '2px 7px', flexShrink: 0,
+                    }}>{activeSev.label}</span>
                   </div>
-                  <div style={{ color: activeSev.text, fontSize: 12, opacity: 0.85, lineHeight: 1.4 }}>
+                  <div style={{ color: 'var(--muted-dark, #475569)', fontSize: 13, lineHeight: 1.5 }}>
                     {f.message || 'Your message will appear here...'}
                   </div>
                   {(f.eta || f.endDate) && (
-                    <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                    <div style={{ marginTop: 9, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {f.eta && (
-                        <span style={{ fontSize: 11, background: activeSev.chip, border: `1px solid ${activeSev.chipBorder}`, borderRadius: 5, padding: '2px 8px', color: activeSev.text, fontWeight: 600 }}>
+                        <span style={{ fontSize: 11.5, background: activeSev.chip, border: `1px solid ${activeSev.chipBorder}`, borderRadius: 20, padding: '3px 10px', color: activeSev.text, fontWeight: 600 }}>
                           ⏱ {f.eta}
                         </span>
                       )}
                       {f.endDate && (
-                        <span style={{ fontSize: 11, background: 'rgba(255,255,255,0.6)', border: `1px solid ${activeSev.border}`, borderRadius: 5, padding: '2px 8px', color: activeSev.text, fontWeight: 500 }}>
+                        <span style={{ fontSize: 11.5, background: 'var(--surface2, #f1f5f9)', border: '1px solid var(--border)', borderRadius: 20, padding: '3px 10px', color: 'var(--muted-dark, #475569)', fontWeight: 500 }}>
                           🗓 Until {fmtDT(f.endDate, f.endTime)}
                         </span>
                       )}
                     </div>
                   )}
-                  <div style={{ marginTop: 6, fontSize: 11, color: activeSev.text, opacity: 0.6 }}>
-                    Posted by IT Support
+                  <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--border)', fontSize: 11.5, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: 5, height: 5, borderRadius: '50%', background: activeSev.border, display: 'inline-block' }} />
+                    Posted by {viewerName}
                   </div>
                 </div>
-              </div>
-
-              {/* fake content skeleton */}
-              <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
-                {[1,2,3].map((i) => (
-                  <div key={i} style={{ flex: 1, height: 48, background: 'var(--surface2)', borderRadius: 8 }} />
-                ))}
               </div>
             </div>
           </div>
 
-          <div className="muted small" style={{ marginTop: 8, padding: '0 4px', textAlign: 'center' }}>
+          <div className="muted small" style={{ marginTop: 10, padding: '0 4px', textAlign: 'center' }}>
             This is how it appears on the user's dashboard
           </div>
         </div>

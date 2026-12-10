@@ -35,9 +35,13 @@ function TicketListPage({ title, subtitle, endpoint, withStats = false, showRequ
     return () => clearTimeout(t);
   }, [q]);
 
+  const supportId = params.get('support_id') || '';
+  const raisedById = params.get('raised_by_id') || '';
+  const category = params.get('category') || '';
+
   const list = useFetch(
-    () => api(endpoint + qs({ status, overdue, all_time: allTime, q: search, sort, limit, offset })),
-    [endpoint, status, overdue, allTime, search, sort, limit, offset]
+    () => api(endpoint + qs({ status, overdue, all_time: allTime, q: search, sort, limit, offset, support_id: supportId, raised_by_id: raisedById, category })),
+    [endpoint, status, overdue, allTime, search, sort, limit, offset, supportId, raisedById, category]
   );
   const stats = useFetch(() => (withStats ? api('/api/dashboard/me') : Promise.resolve(null)), [withStats]);
 
@@ -155,9 +159,20 @@ export const AssignedTickets = () => (
 
 export const DepartmentTickets = () => (
   <TicketListPage
-    title="Department Tickets"
+    title="Department Raised Complaints"
     subtitle="Every ticket raised by your department — who raised it, and its current status."
     endpoint="/api/tickets/department"
+    showRequester
+    showAssignee
+    showReport
+  />
+);
+
+export const DepartmentComplaints = () => (
+  <TicketListPage
+    title="Department Complaints"
+    subtitle="Every complaint routed to your department's support team — regardless of who raised it — and who it's assigned to."
+    endpoint="/api/tickets/department-support"
     showRequester
     showAssignee
     showReport

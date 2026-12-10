@@ -23,7 +23,7 @@ const BADGES = {
 // one colour per menu entry, so each is recognised at a glance
 const TONES = {
   '/admin': ['#5b8def', '#3b6fd8'], '/dashboard': ['#5b8def', '#3b6fd8'], '/support-dashboard': ['#5b8def', '#3b6fd8'],
-  '/department-dashboard': ['#5b8def', '#3b6fd8'], '/department-tickets': ['#f6a33b', '#e8820c'],
+  '/department-dashboard': ['#5b8def', '#3b6fd8'], '/department-tickets': ['#f6a33b', '#e8820c'], '/department-complaints': ['#c084fc', '#a259f0'],
   '/admin/tickets': ['#f6a33b', '#e8820c'], '/assigned': ['#f6a33b', '#e8820c'], '/tickets': ['#fb8a5c', '#ef6a35'],
   '/tickets/new': ['#3ccf8e', '#1fae6e'], '/admin/categories': ['#f472b6', '#db4d97'], '/admin/departments': ['#2cc5b4', '#14a395'],
   '/admin/settings': ['#9aa7bd', '#76849c'], '/admin/mailboxes': ['#38bdf8', '#0e9bd8'], '/admin/inbox': ['#f87171', '#e04848'],
@@ -141,7 +141,12 @@ function navFor(user, hallManagement) {
     if (hallManagement) hall.push(['/admin/bookings', 'Booking Requests', 'check']);
     hall.push(['/admin/halls', 'Manage Halls', 'hall']);
   }
-  const items = NAV[user.role].map(([to, label, icon]) => ({ to, label, icon }));
+  let items = NAV[user.role].map(([to, label, icon]) => ({ to, label, icon }));
+  // System Notices is opt-in per support member (granted at support-user creation/edit), not automatic
+  // for the role - hide the link entirely for one who wasn't given it, same as the route itself refuses them.
+  if (user.role === 'support' && !user.can_post_notices) {
+    items = items.filter((i) => i.to !== '/notices');
+  }
   // IT Department support users get extra capabilities: user password reset + asset assignment
   if (user.role === 'support' && user.department?.toLowerCase() === 'it') {
     items.push({ to: '/admin/users', label: 'User Management', icon: 'inbox' });
@@ -151,18 +156,20 @@ function navFor(user, hallManagement) {
     // Replace the flat dept items with a "My Department" group so the sidebar stays clean.
     // The group name is the HOD's actual department — e.g. "IT" or "Foundry" — so it feels personal.
     const deptGroupChildren = [
-      { to: '/department-dashboard',  label: 'Dashboard',   icon: 'dashboard' },
-      { to: '/department-tickets',    label: 'Tickets',     icon: 'inbox' },
-      { to: '/department-approvals',  label: 'Approvals',   icon: 'check' },
-      { to: '/department-assets',     label: 'Assets',      icon: 'monitor' },
-      { to: '/department-licenses',   label: 'Licenses',    icon: 'key' },
+      { to: '/department-dashboard',  label: 'Dashboard',            icon: 'dashboard' },
+      { to: '/department-tickets',    label: 'Raised Complaints',    icon: 'inbox' },
+      { to: '/department-complaints', label: 'Support Complaints',   icon: 'tickets' },
+      { to: '/department-approvals',  label: 'Approvals',            icon: 'check' },
+      { to: '/department-assets',     label: 'Assets',               icon: 'monitor' },
+      { to: '/department-licenses',   label: 'Licenses',             icon: 'key' },
     ];
     if (user.is_support) {
-      deptGroupChildren.splice(2, 0, { to: '/assigned', label: 'Assigned to Me', icon: 'inbox' });
+      deptGroupChildren.splice(3, 0, { to: '/assigned', label: 'Assigned to Me', icon: 'inbox' });
       items.push({ to: '/admin/remote-sessions', label: 'Remote Sessions', icon: 'eye' });
+      if (user.can_post_notices) items.push({ to: '/notices', label: 'System Notices', icon: 'bell' });
     }
     // Remove the flat dept links that came from NAV.hod
-    const deptPaths = new Set(['/department-dashboard', '/department-tickets', '/department-approvals', '/department-assets']);
+    const deptPaths = new Set(['/department-dashboard', '/department-tickets', '/department-complaints', '/department-approvals', '/department-assets']);
     const filtered = items.filter((i) => !deptPaths.has(i.to));
     items.length = 0;
     items.push(

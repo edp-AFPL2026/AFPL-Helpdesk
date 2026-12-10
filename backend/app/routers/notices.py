@@ -30,8 +30,12 @@ def _within_window(n: GlobalNotice, now: datetime) -> bool:
 
 
 def _require_support_or_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role not in ("admin", "support"):
-        raise HTTPException(403, "Only support staff or admins can manage notices")
+    """Admin always. A support member or Department-Support-HOD only if the admin has separately granted
+    them the "System Notices" permission (see /admin/support and /admin/users/{id}/hod-support) - unlike
+    their other support capabilities, this one is opt-in per person, not automatic for the role."""
+    is_support_capable = user.role == "support" or (user.role == "hod" and bool(user.is_support))
+    if user.role != "admin" and not (is_support_capable and user.can_post_notices):
+        raise HTTPException(403, "You do not have permission to manage system notices")
     return user
 
 

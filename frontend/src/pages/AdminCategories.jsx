@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import Icon from '../components/icons.jsx';
-import { ErrorBox, Loading, Success, useFetch } from '../components/ui.jsx';
+import { DepartmentSelect, ErrorBox, Loading, Success, useFetch } from '../components/ui.jsx';
 
 export default function AdminCategories() {
   const { data, error, loading, reload } = useFetch(() => api('/api/categories?include_inactive=true'), []);
   const [msg, setMsg] = useState({ error: '', ok: '' });
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
+  const [newDept, setNewDept] = useState('');
   const [newDays, setNewDays] = useState('');
   const [q, setQ] = useState('');
   // per-item editing state
   const [editId, setEditId] = useState(null);
   const [editName, setEditName] = useState('');
+  const [editDept, setEditDept] = useState('');
   const [editDays, setEditDays] = useState('');
 
   const run = async (fn, ok) => {
@@ -36,29 +38,48 @@ export default function AdminCategories() {
     const ok = await run(
       () => api('/api/categories', {
         method: 'POST',
-        json: { name: name.trim(), default_resolution_days: newDays ? Number(newDays) : null },
+        json: { name: name.trim(), department: newDept, default_resolution_days: newDays ? Number(newDays) : null },
       }),
-      `"${name.trim()}" added. Now give it to a support member under Users → Support team.`
+      `"${name.trim()}" added to ${newDept}. Now give it to a support member under Users → Support team.`
     );
-    if (ok) { setName(''); setNewDays(''); }
+    if (ok) { setName(''); setNewDept(''); setNewDays(''); }
   };
 
   const saveEdit = async (item) => {
     const sameName = editName.trim() === item.name;
+    const sameDept = editDept === item.department;
     const sameDays = (editDays === '' ? null : Number(editDays)) === (item.default_resolution_days ?? null);
-    if (sameName && sameDays) return setEditId(null);
+    if (sameName && sameDept && sameDays) return setEditId(null);
     const patch = {};
     if (!sameName) patch.name = editName.trim();
+    if (!sameDept) patch.department = editDept;
     if (!sameDays) patch.default_resolution_days = editDays ? Number(editDays) : null;
     const ok = await run(
       () => api(`/api/categories/${item.id}`, { method: 'PATCH', json: patch }),
-      sameName ? 'Resolution days updated.' : `Renamed to "${editName.trim()}". Existing tickets and support members follow the new name.`
+      sameName ? 'Category updated.' : `Renamed to "${editName.trim()}". Existing tickets and support members follow the new name.`
     );
     if (ok) setEditId(null);
   };
 
   const list = (data || []).filter((i) => i.name.toLowerCase().includes(q.trim().toLowerCase()));
   const enabled = (data || []).filter((i) => i.is_active).length;
+
+  const groups = {};
+  for (const i of list) {
+    const dept = i.department || 'IT';
+    (groups[dept] = groups[dept] || []).push(i);
+  }
+  const deptNames = Object.keys(groups).sort((a, b) => (a === 'IT' ? -1 : b === 'IT' ? 1 : a.localeCompare(b)));
+
+  const DEPT_COLORS = [
+    ['#3a609c', '#5b82c4'], ['#15803d', '#22c55e'], ['#b45309', '#f59e0b'],
+    ['#a21caf', '#d946ef'], ['#0e7490', '#06b6d4'], ['#be123c', '#f43f5e'],
+  ];
+  const deptColor = (dept) => {
+    let h = 0;
+    for (let i = 0; i < dept.length; i++) h = (h * 31 + dept.charCodeAt(i)) >>> 0;
+    return DEPT_COLORS[h % DEPT_COLORS.length];
+  };
 
   return (
     <div className="ml-page">
@@ -81,6 +102,9 @@ export default function AdminCategories() {
                 placeholder="New category name"
               />
             </div>
+            <div className="field" style={{ margin: 0, flex: '0 0 170px' }}>
+              <DepartmentSelect value={newDept} onChange={(e) => setNewDept(e.target.value)} />
+            </div>
             <div className="field" style={{ margin: 0, flex: '0 0 130px' }}>
               <input
                 type="number"
@@ -91,7 +115,7 @@ export default function AdminCategories() {
                 title="Default resolution days (optional)"
               />
             </div>
-            <button disabled={busy || !name.trim()}>Add</button>
+            <button disabled={busy || !name.trim() || !newDept}>Add</button>
           </form>
           <div className="ml-search">
             <Icon name="search" size={16} />
@@ -110,8 +134,35 @@ export default function AdminCategories() {
         ) : list.length === 0 ? (
           <div className="empty">{q ? `No category matches "${q}".` : 'No categories yet.'}</div>
         ) : (
+          deptNames.map((dept) => {
+            const [dark, light] = deptColor(dept);
+            return (
+          <div key={dept} className="ml-dept-group" style={{ marginBottom: 22 }}>
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 10,
+              padding: '9px 14px', margin: '0 0 10px', borderRadius: 10,
+              background: `linear-gradient(135deg, ${dark}, ${light})`,
+              boxShadow: `0 2px 8px ${dark}33`,
+            }}>
+              <span style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                width: 26, height: 26, borderRadius: 8, background: 'rgba(255,255,255,.22)', flex: '0 0 auto',
+                color: '#fff',
+              }}>
+                <Icon name="building" size={15} />
+              </span>
+              <span style={{ color: '#fff', fontWeight: 700, fontSize: '.95rem', letterSpacing: '.01em' }}>
+                {dept}
+              </span>
+              <span style={{
+                marginLeft: 'auto', color: '#fff', fontSize: '.72rem', fontWeight: 600,
+                background: 'rgba(255,255,255,.22)', padding: '3px 10px', borderRadius: 999,
+              }}>
+                {groups[dept].length} categor{groups[dept].length === 1 ? 'y' : 'ies'}
+              </span>
+            </div>
           <ul className="ml-list">
-            {list.map((i) => (
+            {groups[dept].map((i) => (
               <li key={i.id} className={i.is_active ? '' : 'off'}>
                 <div className="ml-name" style={{ flex: 1, minWidth: 0 }}>
                   {editId === i.id ? (
@@ -127,6 +178,9 @@ export default function AdminCategories() {
                           if (e.key === 'Escape') setEditId(null);
                         }}
                       />
+                      <div style={{ flex: '0 0 170px' }}>
+                        <DepartmentSelect value={editDept} onChange={(e) => setEditDept(e.target.value)} current={i.department} />
+                      </div>
                       <input
                         type="number"
                         min={1} max={365}
@@ -158,7 +212,7 @@ export default function AdminCategories() {
                       <button className="secondary sm" onClick={() => setEditId(null)}>Cancel</button>
                     </>
                   ) : (
-                    <button className="secondary sm" onClick={() => { setEditId(i.id); setEditName(i.name); setEditDays(i.default_resolution_days ?? ''); }}>
+                    <button className="secondary sm" onClick={() => { setEditId(i.id); setEditName(i.name); setEditDept(i.department); setEditDays(i.default_resolution_days ?? ''); }}>
                       Edit
                     </button>
                   )}
@@ -202,6 +256,9 @@ export default function AdminCategories() {
               </li>
             ))}
           </ul>
+          </div>
+            );
+          })
         )}
       </div>
       <div className="muted small" style={{ marginTop: 10 }}>

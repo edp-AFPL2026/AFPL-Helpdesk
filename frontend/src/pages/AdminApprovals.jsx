@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, qs } from '../api.js';
-import { ErrorBox, Loading, PriorityBadge, StatusBadge, Success, fmtDateTime, useFetch } from '../components/ui.jsx';
+import { ErrorBox, Loading, Pagination, PriorityBadge, StatusBadge, Success, fmtDateTime, useFetch } from '../components/ui.jsx';
 
 const TABS = [
   { key: 'pending',  label: 'Pending',  color: '#3a609c' },
@@ -16,6 +16,8 @@ export default function AdminApprovals() {
   const [rejectId, setRejectId] = useState(null);
   const [rejectNote, setRejectNote] = useState('');
   const [expandedId, setExpandedId] = useState(null);
+  const [limit, setLimit] = useState(25);
+  const [offset, setOffset] = useState(0);
 
   useEffect(() => {
     document.title = 'Approval Records · Aakar Foundry IT Helpdesk';
@@ -27,6 +29,7 @@ export default function AdminApprovals() {
     [tab]
   );
   const tickets = data?.items || [];
+  const shown = tickets.slice(offset, offset + limit);
 
   const act = async (id, action, note) => {
     setBusy(true);
@@ -59,7 +62,7 @@ export default function AdminApprovals() {
           <button
             key={key}
             type="button"
-            onClick={() => { setTab(key); setExpandedId(null); setMsg({ error: '', ok: '' }); }}
+            onClick={() => { setTab(key); setExpandedId(null); setMsg({ error: '', ok: '' }); setOffset(0); }}
             style={{
               padding: '6px 18px', borderRadius: 20, fontSize: '.82rem', fontWeight: tab === key ? 700 : 500,
               border: tab === key ? `2px solid ${color}` : '1.5px solid var(--border)',
@@ -105,7 +108,7 @@ export default function AdminApprovals() {
                 </tr>
               </thead>
               <tbody>
-                {tickets.map((t) => (
+                {shown.map((t) => (
                   <Fragment key={t.id}>
                     <tr
                       style={{ cursor: 'pointer' }}
@@ -201,6 +204,13 @@ export default function AdminApprovals() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            total={tickets.length}
+            limit={limit}
+            offset={offset}
+            onChange={setOffset}
+            onLimitChange={(n) => { setLimit(n); setOffset(0); }}
+          />
         </div>
       )}
     </div>

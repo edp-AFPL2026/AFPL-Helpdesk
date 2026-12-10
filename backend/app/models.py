@@ -46,6 +46,8 @@ class User(TimestampMixin, Base):
     # the "support" role) can be auto-assigned to them and they act as a normal assignee on those tickets.
     # Meaningless unless role == "hod" (a plain "support" user is already a support member without this).
     is_support: Mapped[bool | None] = mapped_column(Boolean, default=False, nullable=True)
+    # Support member (plain, or a Department-Support-HOD) allowed to post system-wide notices. NULL means no.
+    can_post_notices: Mapped[bool | None] = mapped_column(Boolean, default=False, nullable=True)
     # Narrow IT-asset permissions an admin can grant without making someone a full asset manager. NULL means no.
     can_view_asset_details: Mapped[bool | None] = mapped_column(Boolean, default=False, nullable=True)
     can_create_assets: Mapped[bool | None] = mapped_column(Boolean, default=False, nullable=True)
@@ -131,6 +133,9 @@ class Category(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(40), unique=True)
+    # Which department's support team handles this category (e.g. "IT", "HR", "Accounts"). Any employee can
+    # still raise a ticket in any category - this only decides who it gets routed to and who may pick it up.
+    department: Mapped[str] = mapped_column(String(120), default="IT", server_default="'IT'")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     requires_approval: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # How many working days to resolve a ticket of this category. NULL means no auto-target.

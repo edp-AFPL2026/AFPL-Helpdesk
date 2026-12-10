@@ -14,11 +14,11 @@ from app.enums import Priority, TicketStatus
 from app.services.categories import check_names
 from app.services.notifications import notify, notify_many
 from app.services.device import device_rows, read_device
-from app.models import Category, InboundEmail, Notification, RemoteSession, Ticket, TicketAttachment, TicketComment, TicketReassignment, TicketStatusHistory, User, utcnow
-from app.schemas import ApprovalAction, SimilarSolutionOut, SuggestIn, TicketEmailIn, CommentIn, PriorityUpdate, ReassignIn, StatusUpdate, TargetDateUpdate, TicketListItem, TicketOut, TicketPage, UserLookup
+from app.models import Category, InboundEmail, Notification, RemoteSession, Ticket, TicketAttachment, TicketComment, TicketReassignment, TicketStatusHistory, User, UserSubType, utcnow
+from app.schemas import ApprovalAction, AssignmentRow, SimilarSolutionOut, SuggestIn, TicketEmailIn, CommentIn, PriorityUpdate, ReassignIn, StatusUpdate, TargetDateUpdate, TicketListItem, TicketOut, TicketPage, UserLookup
 from app.services import audit, email as mail
 from app.services.app_settings import get_value
-from app.services.assignment import pick_assignee
+from app.services.assignment import SUPPORT_CAPABLE, open_ticket_counts, pick_assignee
 from app.services.similar import AUTO_SEND_MIN, SimilarMatch, find_similar
 from app.services.pdf import build_ticket_pdf
 from app.services.storage import delete_image, image_bytes, image_url, upload_attachment, upload_ticket_image
@@ -38,20 +38,31 @@ MAX_ATTACHMENTS = 10  # per ticket, at creation
 
 
 # ---------------------------------------------------------------- helpers
-def can_access(user: User, t: Ticket) -> bool:
-    """User: own tickets. Support: assigned tickets (plus own). HOD: every ticket raised in their own
-    department (read-only - see the /department list and the HOD branch in update_status etc.). Admin: everything."""
-    return user.role == "admin" or t.raised_by_id == user.id or (
-        is_support_staff(user) and t.assigned_to_id == user.id
-    ) or (
-        user.role == "hod" and (t.department or "").strip().lower() == (user.department or "").strip().lower()
-    )
+def can_access(db: Session, user: User, t: Ticket) -> bool:
+    """User: own tickets. Support: assigned tickets (plus own), and unassigned tickets in a category they
+    cover (so they can pick one up - see /{id}/reassign). HOD: every ticket raised in their own department
+    (read-only - see the /department list), plus every ticket routed to their own department's support team
+    by category regardless of who raised it (read-only - see the /department-support list: a ticket raised
+    by someone in another department can still land in this HOD's support queue by category, so department
+    alone is not enough here). Admin: everything."""
+    if user.role == "admin" or t.raised_by_id == user.id:
+        return True
+    if is_support_staff(user) and (t.assigned_to_id == user.id or (t.assigned_to_id is None and t.category in user.sub_types)):
+        return True
+    if user.role == "hod":
+        dept = (user.department or "").strip().lower()
+        if (t.department or "").strip().lower() == dept:
+            return True
+        cat_dept = db.scalar(select(Category.department).where(func.lower(Category.name) == t.category.lower()))
+        if (cat_dept or "").strip().lower() == dept:
+            return True
+    return False
 
 
 def get_ticket(db: Session, ticket_id: int, user: User) -> Ticket:
     t = db.get(Ticket, ticket_id)
     # Same 404 for "missing" and "not yours" so ticket numbers cannot be probed
-    if not t or not can_access(user, t):
+    if not t or not can_access(db, user, t):
         raise HTTPException(404, "Ticket not found")
     return t
 
@@ -482,7 +493,14 @@ def download_report(
         stmt = stmt.where(Ticket.assigned_to_id == user.id)
     elif user.role == "hod":
         dept_name = (user.department or "My Department").strip()
-        stmt = stmt.where(func.lower(Ticket.department) == dept_name.lower())
+        dept = dept_name.lower()
+        # A HOD can see two overlapping sets of tickets - those raised by their own department
+        # (/department) and those routed to their department's support team by category
+        # (/department-support), which includes tickets raised by OTHER departments. The report must
+        # cover both, or a ticket a HOD reassigned to themselves and solved (raised elsewhere, routed to
+        # their team by category) would silently vanish from their own department's report.
+        dept_categories = select(Category.name).where(func.lower(Category.department) == dept)
+        stmt = stmt.where(or_(func.lower(Ticket.department) == dept, Ticket.category.in_(dept_categories)))
     elif dept:
         dept_name = dept.strip()
         stmt = stmt.where(func.lower(Ticket.department) == dept_name.lower())
@@ -515,24 +533,37 @@ def download_report(
             return None
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
+    def _resolution_time(start, end):
+        """Human-friendly duration: minutes/hours for quick fixes, days once it's a day or more -
+        so a ticket closed in 20 minutes reads as "20 mins", not a misleading "0 days"."""
+        if not start or not end:
+            return None
+        start, end = _aware(start), _aware(end)
+        total_minutes = int((end - start).total_seconds() // 60)
+        if total_minutes < 60:
+            n = max(total_minutes, 1)
+            return f"{n} min{'s' if n != 1 else ''}"
+        total_hours = total_minutes // 60
+        if total_hours < 24:
+            return f"{total_hours} hour{'s' if total_hours != 1 else ''}"
+        days = total_hours // 24
+        return f"{days} day{'s' if days != 1 else ''}"
+
     if fmt == "csv":
         import csv as _csv
         import io as _io
         buf = _io.StringIO()
         writer = _csv.writer(buf)
-        writer.writerow(["Code", "Title", "Category", "Priority", "Status", "Department",
-                         "Raised By", "Assigned To", "Created", "Closed", "Days Open"])
+        writer.writerow(["Ticket ID", "Issue or Problem", "Category", "Priority", "Status", "Department",
+                         "Raised By", "Assigned To", "Created", "Closed", "Resolved In"])
         for t in tickets:
-            days_open = ""
-            if t.created_at:
-                end = _aware(t.closed_at) if t.closed_at else datetime.now(timezone.utc)
-                days_open = str((end - _aware(t.created_at)).days)
+            resolved_in = _resolution_time(t.created_at, t.closed_at) or ""
             writer.writerow([
                 t.code, t.title, t.category, t.priority, t.status, t.department,
                 t.raised_by_name, t.assigned_to.name if t.assigned_to else "Unassigned",
                 t.created_at.strftime("%d %b %Y") if t.created_at else "",
                 t.closed_at.strftime("%d %b %Y") if t.closed_at else "",
-                days_open,
+                resolved_in,
             ])
         content = buf.getvalue().encode("utf-8-sig")
         fname = f"complaints-{dept_name.replace(' ', '-')}.csv"
@@ -549,8 +580,13 @@ def download_report(
         ws = wb.active
         ws.title = "Complaints Report"
 
+        headers = ["Ticket ID", "Issue or Problem", "Category", "Priority", "Status",
+                   "Department", "Raised By", "Assigned To", "Created", "Closed", "Resolved In"]
+        col_widths  = [12,         32,                18,         12,          14,
+                       16,            20,           18,            13,       13,       12]
+
         # ── Title banner (row 1) ──────────────────────────────────────────────
-        ws.merge_cells("A1:J1")
+        ws.merge_cells(f"A1:{get_column_letter(len(headers))}1")
         title_cell = ws["A1"]
         report_label = f"Aakar Foundry — Complaints Report"
         if dept_name not in ("All Departments", "Assigned to Me"):
@@ -569,11 +605,6 @@ def download_report(
         hdr_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
         thin = Side(style="thin", color="B0B8C8")
         hdr_border = Border(left=thin, right=thin, top=thin, bottom=thin)
-
-        headers = ["Code", "Title", "Category", "Priority", "Status",
-                   "Department", "Raised By", "Assigned To", "Created", "Closed", "Days Open"]
-        col_widths  = [12,    32,      18,         12,          14,
-                       16,            20,           18,            13,       13,       10]
 
         for ci, (h, w) in enumerate(zip(headers, col_widths), 1):
             cell = ws.cell(row=2, column=ci, value=h)
@@ -595,10 +626,7 @@ def download_report(
         data_border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
         for ri, t in enumerate(tickets, 3):
-            duration = ""
-            if t.created_at and t.closed_at:
-                days = (_aware(t.closed_at) - _aware(t.created_at)).days
-                duration = str(days)
+            resolved_in = _resolution_time(t.created_at, t.closed_at)
 
             row_data = [
                 t.code or "",
@@ -611,7 +639,7 @@ def download_report(
                 t.assigned_to.name if t.assigned_to else "Unassigned",
                 t.created_at.strftime("%d %b %Y") if t.created_at else "",
                 t.closed_at.strftime("%d %b %Y") if t.closed_at else "—",
-                duration or "—",
+                resolved_in or "—",
             ]
             fill_color = row_fills[(ri - 3) % 2]
             row_fill = PatternFill("solid", fgColor=fill_color)
@@ -665,6 +693,7 @@ def download_report(
 @router.get("/mine", response_model=TicketPage)
 def my_tickets(
     status: TicketStatus | None = None,
+    category: str | None = Query(None, max_length=80),
     overdue: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -687,6 +716,8 @@ def my_tickets(
     stmt = select(Ticket).where(Ticket.raised_by_id == user.id, Ticket.is_archived.is_(False))
     if status:
         stmt = stmt.where(Ticket.status == status.value)
+    if category:
+        stmt = stmt.where(Ticket.category == category)
     if overdue:
         stmt = stmt.where(_is_overdue_cond(today))
     date_cond = _date_or_overdue_cond(date_from, date_to, today)
@@ -742,11 +773,13 @@ def assigned_tickets(
 @router.get("/department", response_model=TicketPage)
 def department_tickets(
     status: TicketStatus | None = None,
+    category: str | None = Query(None, max_length=80),
     overdue: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
     all_time: bool = Query(False, description="Skip the current-month default and show every period"),
     q: str | None = Query(None, description="Ticket number or title"),
+    raised_by_id: int | None = Query(None, description="Narrow to complaints raised by this one person (Tickets by person panel)"),
     limit: int = Query(50, le=200),
     offset: int = 0,
     sort: SortBy | None = None,
@@ -766,8 +799,54 @@ def department_tickets(
     )
     if status:
         stmt = stmt.where(Ticket.status == status.value)
+    if category:
+        stmt = stmt.where(Ticket.category == category)
     if overdue:
         stmt = stmt.where(_is_overdue_cond(today))
+    if raised_by_id:
+        stmt = stmt.where(Ticket.raised_by_id == raised_by_id)
+    date_cond = _date_or_overdue_cond(date_from, date_to, today)
+    if date_cond is not None:
+        stmt = stmt.where(date_cond)
+    stmt = _search(stmt, q)
+    return _paginate(db, stmt, limit, offset, sort)
+
+
+@router.get("/department-support", response_model=TicketPage)
+def department_support_tickets(
+    status: TicketStatus | None = None,
+    category: str | None = Query(None, max_length=80),
+    overdue: bool = False,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    all_time: bool = Query(False, description="Skip the current-month default and show every period"),
+    q: str | None = Query(None, description="Ticket number or title"),
+    support_id: int | None = Query(None, description="Narrow to complaints assigned to this one team member (Tickets by person panel)"),
+    limit: int = Query(50, le=200),
+    offset: int = 0,
+    sort: SortBy | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_hod),
+):
+    """
+    HOD: every complaint routed to their own department's support team (by category), regardless of who
+    raised it - who it is currently assigned to, read-only oversight of the team's queue. This is the
+    "Department Complaint" view; /department above is the separate "raised by my department" view.
+    """
+    today = datetime.now(timezone.utc).date()
+    if not all_time:
+        date_from, date_to = _default_month(date_from, date_to)
+    dept = (user.department or "").strip().lower()
+    dept_categories = select(Category.name).where(func.lower(Category.department) == dept)
+    stmt = select(Ticket).where(Ticket.category.in_(dept_categories), Ticket.is_archived.is_(False))
+    if status:
+        stmt = stmt.where(Ticket.status == status.value)
+    if category:
+        stmt = stmt.where(Ticket.category == category)
+    if overdue:
+        stmt = stmt.where(_is_overdue_cond(today))
+    if support_id:
+        stmt = stmt.where(Ticket.assigned_to_id == support_id)
     date_cond = _date_or_overdue_cond(date_from, date_to, today)
     if date_cond is not None:
         stmt = stmt.where(date_cond)
@@ -832,7 +911,7 @@ def related_solved(ticket_id: int, db: Session = Depends(get_db), user: User = D
     Support and admin use it to fix the ticket faster; the requester sees the same list as suggestions.
     A HOD's read-only view of someone else's ticket gets none (they cannot act on it anyway)."""
     t = get_ticket(db, ticket_id, user)
-    if user.role == "hod" and t.raised_by_id != user.id:
+    if user.role == "hod" and t.raised_by_id != user.id and not (user.is_support and t.assigned_to_id == user.id):
         return []
     return [_suggestion_out(m) for m in find_similar(db, t.title, t.description, t.category, exclude_id=t.id)]
 
@@ -890,12 +969,16 @@ def reopen_ticket(
         raise HTTPException(400, "Only closed tickets can be reopened")
     if user.role != "admin" and t.raised_by_id != user.id and t.assigned_to_id != user.id:
         raise HTTPException(403, "Only the ticket raiser, assigned support member, or an admin can reopen a ticket")
-    # Enforce the reopen window for non-admin requesters
+    # Enforce the reopen window for non-admin requesters. 0 = only the same calendar day it was
+    # closed; N = that day plus N more days.
     if user.role != "admin" and t.raised_by_id == user.id:
         window = get_value(db, "reopen_window_days")
-        if window and t.closed_at:
-            deadline = t.closed_at + timedelta(days=int(window))
+        if window is not None and t.closed_at:
+            closed_date = t.closed_at.date()
+            deadline = datetime.combine(closed_date, time.max, tzinfo=timezone.utc) + timedelta(days=int(window))
             if utcnow() > deadline:
+                if int(window) == 0:
+                    raise HTTPException(400, f"This ticket can only be reopened on the day it was closed ({closed_date.strftime('%d %b %Y')}).")
                 raise HTTPException(400, f"This ticket can no longer be reopened — the {window}-day window closed on {deadline.strftime('%d %b %Y')}.")
 
     t.status = "Open"
@@ -972,19 +1055,101 @@ def lookup_users(
     return db.scalars(stmt).unique().all()
 
 
+def _category_department(db: Session, category: str) -> str:
+    return db.scalar(select(Category.department).where(func.lower(Category.name) == category.strip().lower())) or ""
+
+
+def _can_manage_ticket_reassignment(db: Session, actor: User, t: Ticket) -> bool:
+    """Whether `actor` (a non-admin) may reassign this ticket at all. A plain support member is limited to
+    their own personal categories. A Department-Support-HOD instead gets authority over every ticket routed
+    to their whole department (not just their own personal sub_types) - they oversee the team's queue (see
+    /department-support), so they can route any of it, including a ticket someone else already holds."""
+    if actor.role == "hod" and actor.is_support:
+        return _category_department(db, t.category).strip().lower() == (actor.department or "").strip().lower()
+    return t.category in actor.sub_types
+
+
+def _department_team(db: Session, department: str) -> list[User]:
+    """Every support-capable, approved member who handles at least one category belonging to `department`
+    - a Department-Support-HOD's whole team, not just whoever happens to hold one particular category."""
+    dept = (department or "").strip().lower()
+    return db.scalars(
+        select(User)
+        .join(UserSubType, UserSubType.user_id == User.id)
+        .join(Category, func.lower(Category.name) == func.lower(UserSubType.name))
+        .where(SUPPORT_CAPABLE, User.account_status == "approved", func.lower(Category.department) == dept)
+        .order_by(User.name)
+    ).unique().all()
+
+
+@router.get("/{ticket_id}/reassign-options", response_model=list[AssignmentRow])
+def reassign_options(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_support_or_admin),
+):
+    """Who this ticket could be reassigned to. For a plain support member: every support-capable member who
+    shares its exact category. For a Department-Support-HOD: their whole department's support team, since
+    their oversight (see /department-support) is not limited to their own personal categories. Either way,
+    includes the actor themselves, so they can pick up an unassigned (or reassigned) ticket for themselves."""
+    t = get_ticket(db, ticket_id, actor)
+    is_dept_hod = actor.role == "hod" and actor.is_support
+    if actor.role != "admin" and not _can_manage_ticket_reassignment(db, actor, t):
+        raise HTTPException(403, "You can only reassign tickets in your own support category")
+    if is_dept_hod:
+        team = _department_team(db, actor.department)
+    else:
+        team = db.scalars(
+            select(User)
+            .join(UserSubType, UserSubType.user_id == User.id)
+            .where(SUPPORT_CAPABLE, User.account_status == "approved", UserSubType.name == t.category)
+            .order_by(User.name)
+        ).unique().all()
+    counts = open_ticket_counts(db, [m.id for m in team])
+    return [
+        AssignmentRow(
+            support_id=m.id, support_name=m.name, sub_types=m.sub_types,
+            availability=m.availability, open_tickets=counts.get(m.id, 0), tickets=[],
+        )
+        for m in team
+    ]
+
+
 @router.patch("/{ticket_id}/reassign", response_model=TicketOut)
 def reassign(
     ticket_id: int,
     data: ReassignIn,
     bg: BackgroundTasks,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    actor: User = Depends(require_support_or_admin),
 ):
-    """Admin can reassign at any time (e.g. the member is absent). Who/when is recorded."""
-    t = get_ticket(db, ticket_id, admin)
+    """
+    Admin can reassign any ticket at any time (e.g. the member is absent).
+    A support member can reassign a ticket that is already theirs, or one still unassigned in a category
+    they cover - to a teammate who shares that category, or to themselves (picking it up). They cannot
+    touch a ticket someone else already holds, or one outside their own category.
+    A Department-Support-HOD instead has oversight of their whole department's queue (see
+    /department-support): they can reassign any ticket routed there - including one already held by a
+    teammate - to themselves or anyone else on the team, the same way an admin could for that department.
+    """
+    t = get_ticket(db, ticket_id, actor)
+    is_dept_hod = actor.role == "hod" and actor.is_support
+    if actor.role != "admin":
+        if not _can_manage_ticket_reassignment(db, actor, t):
+            raise HTTPException(403, "You can only reassign tickets in your own support category")
+        if not is_dept_hod and t.assigned_to_id not in (None, actor.id):
+            raise HTTPException(403, "Only the current assignee, or an admin, can reassign this ticket")
+
     target = db.get(User, data.to_user_id)
-    if not target or target.role != "support" or target.account_status != "approved":
+    if not target or not is_support_staff(target) or target.account_status != "approved":
         raise HTTPException(400, "Target must be an active support member")
+    if is_dept_hod:
+        # Delegating within their own department's team, not necessarily this exact category - same
+        # roster as /reassign-options.
+        if not any(m.id == target.id for m in _department_team(db, actor.department)):
+            raise HTTPException(400, "Target must be on your department's support team")
+    elif actor.role != "admin" and t.category not in target.sub_types:
+        raise HTTPException(400, "Target must cover the same category as this ticket")
     if t.assigned_to_id == target.id:
         raise HTTPException(400, "Ticket is already assigned to this person")
 
@@ -995,15 +1160,15 @@ def reassign(
             from_user_name=previous.name if previous else None,
             to_user_id=target.id,
             to_user_name=target.name,
-            by_user_id=admin.id,
-            by_user_name=admin.name,
+            by_user_id=actor.id,
+            by_user_name=actor.name,
         )
     )
     t.assigned_to_id = target.id
-    notify(db, target.id, f"Ticket {t.code} assigned to you", f"{t.raised_by.name}: {t.title}", f"/tickets/{t.id}", actor_id=admin.id)
+    notify(db, target.id, f"Ticket {t.code} assigned to you", f"{t.raised_by.name}: {t.title}", f"/tickets/{t.id}", actor_id=actor.id)
     if previous:
-        notify(db, previous.id, f"Ticket {t.code} was moved to {target.name}", t.title, None, actor_id=admin.id)
-    notify(db, t.raised_by_id, f"Ticket {t.code} is now handled by {target.name}", t.title, f"/tickets/{t.id}", actor_id=admin.id)
+        notify(db, previous.id, f"Ticket {t.code} was moved to {target.name}", t.title, None, actor_id=actor.id)
+    notify(db, t.raised_by_id, f"Ticket {t.code} is now handled by {target.name}", t.title, f"/tickets/{t.id}", actor_id=actor.id)
     db.commit()
     db.refresh(t)
     bg.add_task(
@@ -1018,10 +1183,15 @@ def reassign(
 def add_comment(
     ticket_id: int, data: CommentIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    """Users: own tickets. Support: assigned tickets. Admin: all. HOD: read-only, except on a ticket they raised themselves."""
+    """Users: own tickets. Support: assigned tickets. Admin: all. HOD: read-only, except on a ticket they
+    raised themselves, or one routed to their department that they've picked up (Department-Support-HOD)."""
     t = get_ticket(db, ticket_id, user)
-    if user.role == "hod" and t.raised_by_id != user.id:
+    if user.role == "hod" and t.raised_by_id != user.id and not (user.is_support and t.assigned_to_id == user.id):
         raise HTTPException(403, "HOD access to other people's tickets is read-only")
+    if is_support_staff(user) and t.assigned_to_id != user.id and t.raised_by_id != user.id:
+        # can_access now also allows seeing an unassigned ticket in your category so you can pick it up
+        # (see /{id}/reassign) - but you cannot act on it until you actually do.
+        raise HTTPException(403, "Reassign this ticket to yourself first")
     t.comments.append(TicketComment(author_id=user.id, author_name=user.name, text=data.text.strip()))
     notify_many(db, [t.raised_by_id, t.assigned_to_id], f"New comment on {t.code}", f"{user.name}: {data.text.strip()}",
                 f"/tickets/{t.id}", actor_id=user.id)
@@ -1040,7 +1210,7 @@ def email_other_party(
     without a mail app on the PC; replies go to the sender, and a note is kept in the ticket's comments.
     """
     t = get_ticket(db, ticket_id, user)
-    if user.role == "hod" and t.raised_by_id != user.id:
+    if user.role == "hod" and t.raised_by_id != user.id and not (user.is_support and t.assigned_to_id == user.id):
         raise HTTPException(403, "HOD access to other people's tickets is read-only")
     target = t.raised_by if user.id == t.assigned_to_id else t.assigned_to
     if target is None or not target.email:
@@ -1079,7 +1249,7 @@ def add_attachment(
 ):
     """Any user who can see the ticket (requester, support, admin, HOD) can attach files."""
     t = get_ticket(db, ticket_id, user)
-    if user.role == "hod" and t.raised_by_id != user.id:
+    if user.role == "hod" and t.raised_by_id != user.id and not (user.is_support and t.assigned_to_id == user.id):
         raise HTTPException(403, "HOD access to other people's tickets is read-only")
     files = [f for f in files if f is not None and f.filename]
     if not files:

@@ -13,9 +13,9 @@ export default function AdminTickets() {
   const [reportOpen, setReportOpen] = useState(false);
   const [f, setF] = useState({
     status: params.get('status') || '',
-    category: '',
+    category: params.get('category') || '',
     priority: '',
-    support_id: '',
+    support_id: params.get('support_id') || '',
     unassigned: params.get('unassigned') === '1',
     overdue: params.get('overdue') === '1',
     date_from: '',

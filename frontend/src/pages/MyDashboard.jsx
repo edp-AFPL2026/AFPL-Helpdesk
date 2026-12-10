@@ -322,6 +322,77 @@ function AssetsTab({ isHod }) {
 const iso = (d) => d.toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
 const monthRange = (year, month) => ({ from: iso(new Date(year, month, 1)), to: iso(new Date(year, month + 1, 0)) });
 
+/** A HOD's own scoped version of the admin dashboard's "Tickets by person" panel: pick anyone from their
+ * department (their support team's assigned-to-them view, or any member's raised-by-them view) and see
+ * the status breakdown. Hides itself entirely when the department has no support team yet, since there's
+ * then nothing an "assigned to them" view could show beyond what the tabs above already cover. */
+function DepartmentPeoplePanel() {
+  const navigate = useNavigate();
+  const { data: people } = useFetch(() => api('/api/dashboard/department-people'), []);
+  const [personId, setPersonId] = useState('');
+  const [personView, setPersonView] = useState('assigned');
+  const [person, setPerson] = useState(null);
+
+  const team = people?.team || [];
+  const members = people?.members || [];
+  const isTeamMember = (id) => team.some((p) => p.id === id);
+
+  useEffect(() => {
+    if (!personId) return setPerson(null);
+    api(`/api/dashboard/person/${personId}`)
+      .then((p) => { setPerson(p); setPersonView(isTeamMember(Number(personId)) ? 'assigned' : 'raised'); })
+      .catch(() => setPerson(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [personId]);
+
+  if (people && team.length === 0) return null;
+
+  return (
+    <div className="card">
+      <h2>Tickets by person</h2>
+      <div className="field" style={{ maxWidth: 300 }}>
+        <label>Choose a person</label>
+        <Select value={personId} onChange={(e) => setPersonId(e.target.value)}>
+          <option value="">Select…</option>
+          {team.length > 0 && (
+            <optgroup label="Support team">
+              {team.map((p) => <option key={p.id} value={p.id}>{p.name}{p.role === 'hod' ? ' (HOD)' : ''}</option>)}
+            </optgroup>
+          )}
+          {members.length > 0 && (
+            <optgroup label="Department members">
+              {members.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </optgroup>
+          )}
+        </Select>
+      </div>
+      {!person ? (
+        <div style={{ padding: '12px 0 4px', color: 'var(--muted)', fontSize: 'var(--text-sm, .85rem)' }}>Select a person above to view their ticket breakdown.</div>
+      ) : (
+        <>
+          {isTeamMember(person.person.id) && (
+            <div className="tabs" style={{ marginBottom: 8 }}>
+              <button className={personView === 'assigned' ? 'active' : ''} onClick={() => setPersonView('assigned')}>Assigned to them</button>
+              <button className={personView === 'raised' ? 'active' : ''} onClick={() => setPersonView('raised')}>Raised by them</button>
+            </div>
+          )}
+          <div className="muted small" style={{ marginBottom: 4 }}>
+            {person.person.name} · {personView === 'assigned' ? 'complaints assigned to them to resolve' : 'complaints they raised'}
+          </div>
+          <StatusPie
+            counters={person[personView]}
+            onSliceClick={(status) => navigate(
+              personView === 'assigned'
+                ? `/department-complaints?status=${encodeURIComponent(status)}&support_id=${person.person.id}`
+                : `/department-tickets?status=${encodeURIComponent(status)}&raised_by_id=${person.person.id}`
+            )}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function MyDashboard({
   endpoint = '/api/dashboard/my-complaints',
   overdueEndpoint = null,
@@ -510,14 +581,21 @@ export default function MyDashboard({
               <div className="grid2">
                 <div className="card">
                   <h2>By status</h2>
-                  <StatusPie counters={data.counters} />
+                  <StatusPie
+                    counters={data.counters}
+                    onSliceClick={(status) => navigate(`${listPath}?status=${encodeURIComponent(status)}`)}
+                  />
                 </div>
                 <div className="card">
                   <h2>By category</h2>
-                  <CategoryBars rows={data.by_category} />
+                  <CategoryBars
+                    rows={data.by_category}
+                    onCategoryClick={(category) => navigate(`${listPath}?category=${encodeURIComponent(category)}`)}
+                  />
                 </div>
               </div>
             )}
+            {isHod && <DepartmentPeoplePanel />}
             {overdueEndpoint && (
               <div className="card">
                 <div className="row spread">

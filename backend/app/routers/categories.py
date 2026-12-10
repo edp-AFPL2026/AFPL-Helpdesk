@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/categories", tags=["Categories"])
 
 
 def _out(c: Category, tickets: dict[str, int], support: dict[str, int]) -> CategoryOut:
-    return CategoryOut(id=c.id, name=c.name, is_active=c.is_active,
+    return CategoryOut(id=c.id, name=c.name, department=c.department, is_active=c.is_active,
                        requires_approval=bool(c.requires_approval),
                        default_resolution_days=c.default_resolution_days,
                        open_ticket_count=tickets.get(c.name, 0), support_count=support.get(c.name, 0))
@@ -41,7 +41,7 @@ def create_category(data: CategoryIn, db: Session = Depends(get_db), _: User = D
     existing = _name_taken(db, name)
     if existing:
         raise HTTPException(409, f"'{existing.name}' already exists" + ("" if existing.is_active else " but is disabled. Enable it instead."))
-    c = Category(name=name, default_resolution_days=data.default_resolution_days)
+    c = Category(name=name, department=data.department.strip(), default_resolution_days=data.default_resolution_days)
     db.add(c)
     db.commit()
     return _out(c, {}, {})
@@ -64,6 +64,8 @@ def update_category(category_id: int, data: CategoryUpdate, db: Session = Depend
             db.execute(update(Ticket).where(Ticket.category == c.name).values(category=new))
             db.execute(update(UserSubType).where(UserSubType.name == c.name).values(name=new))
             c.name = new
+    if data.department is not None:
+        c.department = data.department.strip()
     if data.is_active is not None:
         c.is_active = data.is_active
     if data.requires_approval is not None:

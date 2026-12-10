@@ -19,7 +19,7 @@ DEFAULTS: dict[str, bool | int | str] = {
     "email_to_ticket": False,
     # Which tool support uses for remote help (REMOTE_TOOL in .env is the starting value).
     "remote_tool": "rustdesk",
-    # 0 = no limit. N = requester can only reopen a closed ticket within N days of closing.
+    # 0 = requester can reopen only on the same calendar day it was closed. N = that plus N more days.
     "reopen_window_days": 0,
 }
 REMOTE_TOOLS = ("rustdesk", "quickassist")  # UltraViewer and AnyDesk were removed

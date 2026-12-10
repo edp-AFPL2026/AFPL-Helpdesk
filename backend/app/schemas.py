@@ -169,6 +169,7 @@ class UserOut(ORM):
     is_hall_manager: bool = False
     is_asset_manager: bool = False
     is_support: bool = False  # a HOD who is also a support member (plain "support" users don't need this)
+    can_post_notices: bool = False  # support member (plain, or Department-Support-HOD) allowed to post system notices
     can_view_asset_details: bool = False
     can_create_assets: bool = False
     can_create_amc: bool = False
@@ -213,7 +214,7 @@ class UserOut(ORM):
             return []
 
     @field_validator(
-        "is_hall_manager", "is_asset_manager", "is_support", "can_view_asset_details", "can_create_assets",
+        "is_hall_manager", "is_asset_manager", "is_support", "can_post_notices", "can_view_asset_details", "can_create_assets",
         "can_create_amc", "can_create_license", "can_create_vendor", "can_view_asset_history", "can_view_asset_repairs",
         "can_view_all_tickets", "can_view_amc_dashboard", "can_view_license_dashboard", "can_view_my_assets", "can_assign_assets", "can_revoke_assets",
         mode="before",
@@ -246,6 +247,7 @@ class SupportCreate(BaseModel):
     department: str = Field(default="IT", min_length=2, max_length=120)
     password: str = Field(min_length=8, max_length=72)
     sub_types: list[str] = Field(min_length=1)
+    can_post_notices: bool = False
 
     @_fv("password")
     @classmethod
@@ -258,6 +260,7 @@ class SupportUpdate(BaseModel):
 
     sub_types: list[str] | None = None
     availability: Availability | None = None
+    can_post_notices: bool | None = None
 
 
 class PasswordReset(BaseModel):
@@ -278,6 +281,7 @@ class HodSupportIn(BaseModel):
 
     enabled: bool
     sub_types: list[str] = []
+    can_post_notices: bool = False
 
     @model_validator(mode="after")
     def check(self):
@@ -295,6 +299,7 @@ class RoleChange(BaseModel):
 
     role: Role
     sub_types: list[str] = []
+    can_post_notices: bool = False
 
     @model_validator(mode="after")
     def check(self):
@@ -316,9 +321,11 @@ class SupportWorkload(BaseModel):
     name: str
     username: str | None = None
     email: str
+    department: str
     sub_types: list[str]
     availability: Availability
     open_tickets: int
+    can_post_notices: bool = False
 
 
 # ---------------------------------------------------------------- Tickets
@@ -481,6 +488,14 @@ class PersonStats(BaseModel):
     person: PersonBrief
     raised: "Counters"
     assigned: "Counters"
+
+
+class DepartmentPeople(BaseModel):
+    """For a HOD's 'Tickets by person' panel: their department's support team (if any), and everyone else
+    in the department."""
+
+    team: list[PersonBrief]
+    members: list[PersonBrief]
 
 
 class MyDashboard(BaseModel):
@@ -705,11 +720,13 @@ ProfileResult.model_rebuild()  # resolves forward ref to UserOut
 # ---------------------------------------------------------------- Categories
 class CategoryIn(BaseModel):
     name: str = Field(min_length=2, max_length=40)
+    department: str = Field(min_length=1, max_length=120)  # which team's queue this category routes to
     default_resolution_days: int | None = Field(default=None, ge=1, le=365)
 
 
 class CategoryUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=40)
+    department: str | None = Field(default=None, min_length=1, max_length=120)
     is_active: bool | None = None
     requires_approval: bool | None = None
     default_resolution_days: int | None = Field(default=None, ge=1, le=365)
@@ -718,6 +735,7 @@ class CategoryUpdate(BaseModel):
 class CategoryOut(BaseModel):
     id: int
     name: str
+    department: str = "IT"
     is_active: bool
     requires_approval: bool = False
     default_resolution_days: int | None = None

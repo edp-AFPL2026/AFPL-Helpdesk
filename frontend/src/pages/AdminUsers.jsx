@@ -42,6 +42,8 @@ const subLabel = (s) => s;
 const ACCOUNT_STATUS_LABEL = { approved: 'Active', pending: 'Pending', rejected: 'Rejected', deactivated: 'Deactivated' };
 
 const isITSupport = (u) => u?.role === 'support' && u?.department?.trim().toLowerCase() === 'it';
+// A plain support user, or a Department-Support-HOD (HOD who also does support work for their department).
+const isSupportCapable = (u) => u?.role === 'support' || (u?.role === 'hod' && !!u?.is_support);
 
 export default function AdminUsers() {
   const { user } = useAuth();
@@ -111,6 +113,7 @@ function CreateUser({ notify }) {
   const [f, setF] = useState(empty);
   const [userType, setUserType] = useState('normal');
   const [subTypes, setSubTypes] = useState([]);
+  const [canPostNotices, setCanPostNotices] = useState(false);
   const [busy, setBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -134,7 +137,7 @@ function CreateUser({ notify }) {
       if (userType === 'support') {
         const u = await api('/api/admin/support', {
           method: 'POST',
-          json: { name: f.name, username: f.username.trim() || null, email: f.email, department: f.department, password: f.password, sub_types: subTypes },
+          json: { name: f.name, username: f.username.trim() || null, email: f.email, department: f.department, password: f.password, sub_types: subTypes, can_post_notices: canPostNotices },
         });
         notify(`Support account created for ${u.name}. Username: ${u.username}. Share the temporary password securely.`);
       } else {
@@ -142,7 +145,7 @@ function CreateUser({ notify }) {
         if (userType === 'hod' || userType === 'hod_support') {
           await api(`/api/admin/users/${u.id}/role`, { method: 'PATCH', json: { role: 'hod', sub_types: [] } });
           if (userType === 'hod_support') {
-            await api(`/api/admin/users/${u.id}/hod-support`, { method: 'PATCH', json: { enabled: true, sub_types: subTypes } });
+            await api(`/api/admin/users/${u.id}/hod-support`, { method: 'PATCH', json: { enabled: true, sub_types: subTypes, can_post_notices: canPostNotices } });
           }
         }
         const roleLabel = userType === 'hod' ? 'HOD' : userType === 'hod_support' ? 'HOD + Support' : 'User';
@@ -150,6 +153,7 @@ function CreateUser({ notify }) {
       }
       setF(empty);
       setSubTypes([]);
+      setCanPostNotices(false);
       setUserType('normal');
     } catch (err) {
       notify('', err.message);
@@ -251,7 +255,11 @@ function CreateUser({ notify }) {
                 ? 'Which ticket categories will this person handle as a support member?'
                 : 'Which ticket categories will this support member handle?'}
             </div>
-            <SubTypeChecks value={subTypes} onChange={setSubTypes} />
+            <SubTypeChecks value={subTypes} onChange={setSubTypes} department={f.department} />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontWeight: 400 }}>
+              <input type="checkbox" checked={canPostNotices} onChange={(e) => setCanPostNotices(e.target.checked)} />
+              Can post System Notices <span className="muted small">(broadcast alerts to every user's dashboard)</span>
+            </label>
           </div>
         )}
 
@@ -375,7 +383,12 @@ function UserList({ initialStatus = '', lockStatus = false, notify, allowExport 
     () => api(listEndpoint),
     [status, role, dept, q]
   );
-  const shown = data || [];
+  const all = data || [];
+  const [limit, setLimit] = useState(25);
+  const [offset, setOffset] = useState(0);
+  // A filter/search change can shrink the list below the current page - go back to the first page.
+  useEffect(() => setOffset(0), [status, role, dept, q]);
+  const shown = all.slice(offset, offset + limit);
 
   const act = async (u, action, okText) => {
     try {
@@ -520,6 +533,7 @@ function UserList({ initialStatus = '', lockStatus = false, notify, allowExport 
                   <th>Email</th>
                   <th>Department</th>
                   <th>Role</th>
+                  <th>Support User</th>
                   <th>Permissions</th>
                   <th>Status</th>
                   <th>Registered</th>
@@ -544,6 +558,13 @@ function UserList({ initialStatus = '', lockStatus = false, notify, allowExport 
                         <div className="muted small">{u.sub_types.map(subLabel).join(', ')}</div>
                       )}
                       {u.role === 'hod' && <div className="muted small">Sees all of {u.department}'s complaints</div>}
+                    </td>
+                    <td>
+                      {isSupportCapable(u) ? (
+                        <Badge kind="bk-approved">Yes</Badge>
+                      ) : (
+                        <span className="muted small">No</span>
+                      )}
                     </td>
                     <td>
                       {u.role !== 'admin' ? (
@@ -624,11 +645,13 @@ function UserList({ initialStatus = '', lockStatus = false, notify, allowExport 
               </tbody>
             </table>
           </div>
-          {shown.length > 0 && (
-            <div className="muted small" style={{ padding: '8px 0', textAlign: 'right' }}>
-              {shown.length} user{shown.length !== 1 ? 's' : ''}
-            </div>
-          )}
+          <Pagination
+            total={all.length}
+            limit={limit}
+            offset={offset}
+            onChange={setOffset}
+            onLimitChange={(n) => { setLimit(n); setOffset(0); }}
+          />
           </>
         )
       )}
@@ -982,6 +1005,7 @@ function RoleModal({ person, onClose, onDone }) {
   const [subs, setSubs] = useState(person.sub_types || []);
   const [alsoSupport, setAlsoSupport] = useState(person.role === 'hod' && !!person.is_support);
   const [supportSubs, setSupportSubs] = useState(person.role === 'hod' ? person.sub_types || [] : []);
+  const [canPostNotices, setCanPostNotices] = useState(!!person.can_post_notices);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -1002,12 +1026,12 @@ function RoleModal({ person, onClose, onDone }) {
     try {
       const r = await api(`/api/admin/users/${person.id}/role`, {
         method: 'PATCH',
-        json: { role, sub_types: role === 'support' ? subs : [] },
+        json: { role, sub_types: role === 'support' ? subs : [], can_post_notices: role === 'support' ? canPostNotices : false },
       });
       if (role === 'hod') {
         await api(`/api/admin/users/${person.id}/hod-support`, {
           method: 'PATCH',
-          json: { enabled: alsoSupport, sub_types: alsoSupport ? supportSubs : [] },
+          json: { enabled: alsoSupport, sub_types: alsoSupport ? supportSubs : [], can_post_notices: alsoSupport ? canPostNotices : false },
         });
       }
       let m = `${person.name} is now a ${roleNoun(role)}.`;
@@ -1040,10 +1064,14 @@ function RoleModal({ person, onClose, onDone }) {
         {role === 'support' && (
           <div className="field">
             <label>Which category will they handle? *</label>
-            <SubTypeChecks value={subs} onChange={setSubs} />
+            <SubTypeChecks value={subs} onChange={setSubs} department={person.department} />
             <div className="muted small" style={{ marginTop: 6 }}>
               New tickets of these categories can be auto-assigned to them.
             </div>
+            <label className="row" style={{ gap: 6, fontWeight: 400, marginTop: 10 }}>
+              <input type="checkbox" checked={canPostNotices} onChange={(e) => setCanPostNotices(e.target.checked)} />
+              Can post System Notices <span className="muted small">(broadcast alerts to every user's dashboard)</span>
+            </label>
           </div>
         )}
         {role === 'hod' && (
@@ -1063,7 +1091,11 @@ function RoleModal({ person, onClose, onDone }) {
                   Which category will they additionally handle? New tickets of these categories can be auto-assigned to them, same as a
                   regular support member, on top of their normal HOD view.
                 </div>
-                <SubTypeChecks value={supportSubs} onChange={setSupportSubs} />
+                <SubTypeChecks value={supportSubs} onChange={setSupportSubs} department={person.department} />
+                <label className="row" style={{ gap: 6, fontWeight: 400, marginTop: 10 }}>
+                  <input type="checkbox" checked={canPostNotices} onChange={(e) => setCanPostNotices(e.target.checked)} />
+                  Can post System Notices <span className="muted small">(broadcast alerts to every user's dashboard)</span>
+                </label>
               </>
             )}
           </div>
@@ -1083,9 +1115,12 @@ function RoleModal({ person, onClose, onDone }) {
 }
 
 /* ------------------------------------------------------------ support team */
-function SubTypeChecks({ value, onChange }) {
-  const { names } = useCategories();
-  const options = [...names, ...value.filter((v) => !names.includes(v))]; // keep a disabled one the person already has
+function SubTypeChecks({ value, onChange, department }) {
+  const { items } = useCategories();
+  const dept = (department || '').trim().toLowerCase();
+  // only this person's own department's categories - plus any disabled/cross-department one they already hold
+  const names = dept ? items.filter((c) => (c.department || '').trim().toLowerCase() === dept).map((c) => c.name) : items.map((c) => c.name);
+  const options = [...names, ...value.filter((v) => !names.includes(v))];
   const toggle = (s) => onChange(value.includes(s) ? value.filter((x) => x !== s) : [...value, s]);
   return (
     <div className="checks">
@@ -1102,11 +1137,11 @@ function SupportTeam({ notify }) {
   const [pwFor, setPwFor] = useState(null);
   const { data, error, loading, reload } = useFetch(() => api('/api/admin/support'), []);
   const [editId, setEditId] = useState(null);
-  const [edit, setEdit] = useState({ sub_types: [], availability: 'available' });
+  const [edit, setEdit] = useState({ sub_types: [], availability: 'available', can_post_notices: false });
 
   const startEdit = (m) => {
     setEditId(m.id);
-    setEdit({ sub_types: m.sub_types, availability: m.availability });
+    setEdit({ sub_types: m.sub_types, availability: m.availability, can_post_notices: !!m.can_post_notices });
   };
 
   const saveEdit = async (m) => {
@@ -1158,8 +1193,10 @@ function SupportTeam({ notify }) {
                 <thead>
                   <tr>
                     <th>Name</th>
+                    <th>Department</th>
                     <th>Sub-types</th>
                     <th>Availability</th>
+                    <th>Notices</th>
                     <th>Open tickets</th>
                     <th />
                   </tr>
@@ -1172,14 +1209,20 @@ function SupportTeam({ notify }) {
                           <b>{m.name}</b>
                           <div className="muted small">@{m.username} · {m.email}</div>
                         </td>
+                        <td>{m.department}</td>
                         <td>
-                          <SubTypeChecks value={edit.sub_types} onChange={(v) => setEdit({ ...edit, sub_types: v })} />
+                          <SubTypeChecks value={edit.sub_types} onChange={(v) => setEdit({ ...edit, sub_types: v })} department={m.department} />
                         </td>
                         <td>
                           <Select value={edit.availability} onChange={(e) => setEdit({ ...edit, availability: e.target.value })}>
                             <option value="available">Available</option>
                             <option value="on_leave">On leave</option>
                           </Select>
+                        </td>
+                        <td>
+                          <label className="row" style={{ gap: 4, fontWeight: 400, whiteSpace: 'nowrap' }}>
+                            <input type="checkbox" checked={edit.can_post_notices} onChange={(e) => setEdit({ ...edit, can_post_notices: e.target.checked })} />
+                          </label>
                         </td>
                         <td>{m.open_tickets}</td>
                         <td>
@@ -1199,6 +1242,7 @@ function SupportTeam({ notify }) {
                           <b>{m.name}</b>
                           <div className="muted small">@{m.username} · {m.email}</div>
                         </td>
+                        <td>{m.department}</td>
                         <td>
                           <div className="chips">
                             {m.sub_types.map((s) => (
@@ -1211,6 +1255,7 @@ function SupportTeam({ notify }) {
                         <td>
                           <Badge kind={`av-${m.availability}`}>{m.availability === 'on_leave' ? 'On leave' : 'Available'}</Badge>
                         </td>
+                        <td>{m.can_post_notices ? <Badge kind="bk-approved">Yes</Badge> : <span className="muted small">—</span>}</td>
                         <td>{m.open_tickets}</td>
                         <td>
                           <div className="row">

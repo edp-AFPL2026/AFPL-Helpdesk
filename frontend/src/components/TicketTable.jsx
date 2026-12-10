@@ -11,8 +11,14 @@ const HINTS = {
 
 function ticketDuration(t) {
   if (!t.closed_at) return '—';
-  const days = Math.floor((new Date(t.closed_at) - new Date(t.created_at)) / 86400000);
-  if (days === 0) return '< 1 day';
+  const totalMinutes = Math.floor((new Date(t.closed_at) - new Date(t.created_at)) / 60000);
+  if (totalMinutes < 60) {
+    const n = Math.max(totalMinutes, 1);
+    return `${n} min${n === 1 ? '' : 's'}`;
+  }
+  const totalHours = Math.floor(totalMinutes / 60);
+  if (totalHours < 24) return `${totalHours} hour${totalHours === 1 ? '' : 's'}`;
+  const days = Math.floor(totalHours / 24);
   return `${days} day${days === 1 ? '' : 's'}`;
 }
 

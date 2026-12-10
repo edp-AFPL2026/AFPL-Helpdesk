@@ -60,37 +60,6 @@ export default function AdminSettings() {
       {loaded && (
         <>
           <div className="card">
-            <h2>Hall booking</h2>
-            <Row
-              title="Booking approval"
-              control={<Switch on={settings.hall_management} disabled={busy} onClick={flip('hall_management', 'Hall management')} />}
-            >
-              <b>OFF</b>: a booking is confirmed immediately, no approval needed (a time that is already booked is still refused).
-              <br />
-              <b>ON</b>: every booking waits under <b>Booking Requests</b> for the admin / hall managers to approve or reject.
-            </Row>
-            <Row
-              title="Booking lead time"
-              control={
-                <form
-                  className="row"
-                  style={{ flexWrap: 'nowrap' }}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    save({ hall_max_days_ahead: Number(days || settings.hall_max_days_ahead) }, 'Booking window saved.');
-                  }}
-                >
-                  <input type="number" min={1} max={730} style={{ width: 90 }} value={days === '' ? settings.hall_max_days_ahead : days} onChange={(e) => setDays(e.target.value)} />
-                  <span className="muted small">days</span>
-                  <button className="sm" disabled={busy}>Save</button>
-                </form>
-              }
-            >
-              People cannot book (or repeat a booking) further ahead than this. 1 to 730 days.
-            </Row>
-          </div>
-
-          <div className="card">
             <h2>Tickets and support</h2>
             <Row
               title="Reopen ticket window"
@@ -101,23 +70,28 @@ export default function AdminSettings() {
                   onSubmit={(e) => {
                     e.preventDefault();
                     const v = Number(reopenDays === '' ? settings.reopen_window_days : reopenDays);
-                    save({ reopen_window_days: v }, v === 0 ? 'Reopen window removed — users can reopen at any time.' : `Reopen window set to ${v} days.`);
+                    save({ reopen_window_days: v }, v === 0 ? 'Reopen window set — users can only reopen on the day the ticket was closed.' : `Reopen window set to the closing day plus ${v} more day${v === 1 ? '' : 's'}.`);
                   }}
                 >
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     min={0}
                     max={365}
                     style={{ width: 90 }}
                     value={reopenDays === '' ? settings.reopen_window_days : reopenDays}
-                    onChange={(e) => setReopenDays(e.target.value)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === '' || /^\d+$/.test(v)) setReopenDays(v);
+                    }}
                   />
                   <span className="muted small">days</span>
                   <button className="sm" disabled={busy}>Save</button>
                 </form>
               }
             >
-              How many days after closing a ticket the requester can reopen it. <b>0 = no limit</b> (can always reopen). Once the window passes, only the admin can reopen.
+              How many extra days after the day a ticket is closed the requester can still reopen it. <b>0 = only the same day it was closed.</b> 1 = that day plus 1 more day, and so on. Once the window passes, only the admin can reopen.
             </Row>
             <Row
               title="Assign new tickets automatically"
@@ -161,6 +135,37 @@ export default function AdminSettings() {
             >
               <b>ON</b>: the portal reads the helpdesk mailbox every few minutes. Mail from staff who have an account becomes a ticket; everything unclear waits under <b>Email inbox</b> for you to review.
               Add the mailboxes under <b>Mailboxes</b>.
+            </Row>
+          </div>
+
+          <div className="card">
+            <h2>Hall booking</h2>
+            <Row
+              title="Booking approval"
+              control={<Switch on={settings.hall_management} disabled={busy} onClick={flip('hall_management', 'Hall management')} />}
+            >
+              <b>OFF</b>: a booking is confirmed immediately, no approval needed (a time that is already booked is still refused).
+              <br />
+              <b>ON</b>: every booking waits under <b>Booking Requests</b> for the admin / hall managers to approve or reject.
+            </Row>
+            <Row
+              title="Booking lead time"
+              control={
+                <form
+                  className="row"
+                  style={{ flexWrap: 'nowrap' }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    save({ hall_max_days_ahead: Number(days || settings.hall_max_days_ahead) }, 'Booking window saved.');
+                  }}
+                >
+                  <input type="number" min={1} max={730} style={{ width: 90 }} value={days === '' ? settings.hall_max_days_ahead : days} onChange={(e) => setDays(e.target.value)} />
+                  <span className="muted small">days</span>
+                  <button className="sm" disabled={busy}>Save</button>
+                </form>
+              }
+            >
+              People cannot book (or repeat a booking) further ahead than this. 1 to 730 days.
             </Row>
           </div>
         </>

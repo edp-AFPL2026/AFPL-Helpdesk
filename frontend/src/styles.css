@@ -331,7 +331,12 @@ tr:hover td { background: #eff5fd; }
 .bk-repair { background: #e1ecfb; color: #25467a; } /* blue - "in repair" is active work, not a terminal state like expired/retired */
 .av-available { background: #ddf3e7; color: #17653f; }
 .av-on_leave { background: #fff1d6; color: #8a5800; }
-.pagination { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid #eef2f7; }
+.pagination { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid #eef2f7; }
+.pagination-limit { margin-left: 16px; margin-right: auto; }
+@media (max-width: 640px) {
+  .pagination { justify-content: center; text-align: center; }
+  .pagination-limit { margin: 0; flex: 1 0 100%; justify-content: center; }
+}
 
 /* Underline tabs: the active tab's 3px marker sits exactly ON the container's rule (-2px pull), one
    unbroken line instead of two parallel ones; inactive tabs are quiet text that warms on hover. */

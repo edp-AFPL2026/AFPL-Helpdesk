@@ -8,13 +8,13 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from fastapi import HTTPException
 
-from app.deps import get_current_user, require_admin, require_hod, require_support_or_admin
+from app.deps import get_current_user, is_support_staff, require_admin, require_hod, require_support_or_admin
 from app.enums import Granularity, Priority
-from app.models import Asset, Category, Ticket, TicketStatusHistory, User
+from app.models import Asset, Category, Ticket, TicketStatusHistory, User, UserSubType
 from app.services.assignment import SUPPORT_CAPABLE
 from app.schemas import (
-    AssignmentRow, AssignmentTicket, CategoryStat, Counters, MyDashboard, OverduePoint, PersonBrief, PersonStats,
-    TimelinePoint,
+    AssignmentRow, AssignmentTicket, CategoryStat, Counters, DepartmentPeople, MyDashboard, OverduePoint, PersonBrief,
+    PersonStats, TimelinePoint,
 )
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
@@ -191,6 +191,31 @@ def department_overdue_timeline(
     return _overdue_timeline(db, conds, granularity, date_from, date_to)
 
 
+@router.get("/department-people", response_model=DepartmentPeople)
+def department_people(db: Session = Depends(get_db), user: User = Depends(require_hod)):
+    """For the 'Tickets by person' panel on a HOD's own dashboard: the support team that handles this
+    department's categories (so the HOD can see what's assigned to each of them), plus everyone else in
+    the department (so the HOD can see what they've raised). Empty team when the department has no support
+    member yet - the panel hides itself in that case on the frontend."""
+    dept = (user.department or "").strip().lower()
+    team = db.scalars(
+        select(User).join(UserSubType, UserSubType.user_id == User.id)
+        .join(Category, func.lower(Category.name) == func.lower(UserSubType.name))
+        .where(SUPPORT_CAPABLE, User.account_status == "approved", func.lower(Category.department) == dept)
+        .order_by(User.name)
+    ).unique().all()
+    team_ids = {p.id for p in team}
+    members = db.scalars(
+        select(User).where(
+            func.lower(User.department) == dept, User.role == "user", User.account_status == "approved",
+        ).order_by(User.name)
+    ).all()
+    return DepartmentPeople(
+        team=[PersonBrief(id=p.id, name=p.name, role=p.role, department=p.department) for p in team],
+        members=[PersonBrief(id=p.id, name=p.name, role=p.role, department=p.department) for p in members if p.id not in team_ids],
+    )
+
+
 # ---------------------------------------------------------------- admin
 @router.get("/by-category", response_model=list[CategoryStat])
 def by_category(
@@ -250,11 +275,24 @@ def department_category(
 
 
 @router.get("/person/{user_id}", response_model=PersonStats)
-def person_stats(user_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    """For one user or support member: tickets they raised, and tickets assigned to them (open / in progress / closed)."""
+def person_stats(user_id: int, db: Session = Depends(get_db), actor: User = Depends(get_current_user)):
+    """For one user or support member: tickets they raised, and tickets assigned to them (open / in progress / closed).
+    Admin can look up anyone. A HOD can only look up people /department-people would offer them - their own
+    department's support team, or another member of their own department - so the rest stays private."""
+    if actor.role not in ("admin", "hod"):
+        raise HTTPException(403, "You do not have permission to do this")
     p = db.get(User, user_id)
     if not p:
         raise HTTPException(404, "User not found")
+    if actor.role == "hod":
+        dept = (actor.department or "").strip().lower()
+        in_team = is_support_staff(p) and db.scalar(
+            select(UserSubType.id).join(Category, func.lower(Category.name) == func.lower(UserSubType.name))
+            .where(UserSubType.user_id == p.id, func.lower(Category.department) == dept).limit(1)
+        )
+        in_dept = (p.department or "").strip().lower() == dept
+        if not (in_team or in_dept):
+            raise HTTPException(403, "You can only view people in your own department")
     base = [Ticket.is_archived.is_(False)]
     return PersonStats(
         person=PersonBrief(id=p.id, name=p.name, role=p.role, department=p.department),
