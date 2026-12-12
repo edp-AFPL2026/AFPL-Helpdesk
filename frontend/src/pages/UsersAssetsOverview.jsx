@@ -211,7 +211,7 @@ export default function UsersAssetsOverview() {
                     {panel.user.assets.map((a) => (
                       <tr key={a.id}>
                         <td><b>{a.tag}</b></td>
-                        <td><b>{a.type}</b>{a.brand ? ` · ${a.brand}${a.model ? ' ' + a.model : ''}` : ''}</td>
+                        <td><span><b>{a.type}</b>{a.brand ? ` · ${a.brand}${a.model ? ' ' + a.model : ''}` : ''}</span></td>
                         <td className="hide-tablet">{a.department || '-'}</td>
                         <td className="hide-tablet">{a.location || '-'}</td>
                         <td><Badge kind={STATUS_BADGE[a.status]}>{STATUS_LABEL[a.status]}</Badge></td>

@@ -310,8 +310,7 @@ export default function AdminAssets() {
                         <b>{a.tag}</b>
                       </td>
                       <td>
-                        <b>{a.type}</b>
-                        {a.brand ? ` · ${a.brand}${a.model ? ' ' + a.model : ''}` : ''}
+                        <span><b>{a.type}</b>{a.brand ? ` · ${a.brand}${a.model ? ' ' + a.model : ''}` : ''}</span>
                       </td>
                       <td className="hide-tablet">
                         {(() => { const g = assetGroupLabel(a); return g ? <Badge kind={g.badge}>{g.label}</Badge> : <span className="muted">—</span>; })()}

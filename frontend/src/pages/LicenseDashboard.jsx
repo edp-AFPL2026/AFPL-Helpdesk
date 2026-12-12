@@ -190,10 +190,10 @@ export default function LicenseDashboard({ embedded = false }) {
               className="secondary"
               onClick={() =>
                 api('/api/licenses/export/csv', { blob: true })
-                  .then((b) => downloadBlob(b, `licenses_${new Date().toISOString().slice(0, 10)}.csv`))
+                  .then((b) => downloadBlob(b, `licenses-export-${new Date().toISOString().slice(0, 10)}.xlsx`))
               }
             >
-              ⬇ Export CSV
+              ⬇ Export Excel
             </button>
           )}
         </div>

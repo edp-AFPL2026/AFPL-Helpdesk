@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import { useIsPhone } from '../components/FilterBar.jsx';
 import { ErrorBox, Success, fmtDateTime, useFetch } from '../components/ui.jsx';
 
 /* ── severity config ───────────────────────────────────────────── */
@@ -166,6 +167,7 @@ function NoticeTable({ rows, onResolve, onDelete }) {
 
 /* ── post form ─────────────────────────────────────────────────── */
 function PostForm({ onDone }) {
+  const phone = useIsPhone();
   const now = new Date();
   const empty = {
     title: '', message: '', eta: '', severity: 'warning',
@@ -213,10 +215,10 @@ function PostForm({ onDone }) {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 16, marginTop: 16, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: phone ? '1fr' : '1fr 360px', gap: 16, marginTop: 16, alignItems: 'start' }}>
 
         {/* ── LEFT: form fields ── */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
 
           {/* Severity */}
           <div className="card" style={{ padding: '16px 20px' }}>
@@ -281,7 +283,7 @@ function PostForm({ onDone }) {
           {/* Date & Time */}
           <div className="card" style={{ padding: '16px 20px' }}>
             <div style={{ fontWeight: 600, marginBottom: 10, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--muted)' }}>Active Window</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: phone ? '1fr' : '1fr 1fr', gap: phone ? 16 : 20 }}>
 
               {/* Start */}
               <div>

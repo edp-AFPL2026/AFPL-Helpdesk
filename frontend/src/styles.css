@@ -277,7 +277,11 @@ button.linklike:disabled, button.linklike.muted { color: var(--muted); text-deco
 .tt-scroll table thead th { position: sticky; top: 0; background: #f4f7fc; z-index: 1; box-shadow: 0 2px 0 var(--border); }
 .tt-scroll::-webkit-scrollbar { width: 8px; }
 .tt-scroll::-webkit-scrollbar-thumb { background: #cfd8e5; border-radius: 8px; }
-@media (max-width: 860px) { .tt-scroll { max-height: none; overflow-y: visible; } .tt-scroll table thead th { position: static; box-shadow: none; } }
+/* !important here beats inline `style={{ maxHeight: N }}` passed by some callers (e.g. the Admin
+   Dashboard's overdue-ticket mini table) for a fixed-height desktop scroll box - without it, on a phone
+   the box keeps its old cap while overflow turns to visible, so rows past the cap spill out of their
+   own card and bleed through every card below instead of scrolling inside it. */
+@media (max-width: 860px) { .tt-scroll { max-height: none !important; overflow-y: visible; } .tt-scroll table thead th { position: static; box-shadow: none; } }
 
 /* A timeline-style activity feed (Recent AMC activity, etc.) - a left rail with a connecting line and a
    dot per entry, each entry's text stacked underneath it. Reads as a feed, not a cramped mini-table, and
@@ -904,6 +908,22 @@ tr:hover td { background: #eff5fd; }
 .ss-opt.sel { font-weight: 600; color: var(--primary); }
 .ss-opt.dis { color: #9aa6b5; cursor: not-allowed; }
 .ss-none { padding: 10px; color: #6b7684; font-size: .9rem; }
+
+/* ComboBox (ComboBox.jsx) — free-text input with searchable suggestion dropdown */
+.cb { position: relative; display: block; }
+.cb-input { width: 100%; }
+.cb.open .cb-input { border-color: var(--primary); outline: 2px solid rgba(58,96,156,.35); }
+
+/* Multi-select (MultiSelect.jsx) - chips row above the search input, checkbox per option */
+.ms { min-height: 42px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.ms .ss-input { padding: 4px 34px 4px 4px; }
+.ms .ss-caret { top: 21px; }
+.ms-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ms-chip { display: inline-flex; align-items: center; gap: 5px; background: rgba(58,96,156,.1); color: var(--primary); border-radius: 999px; padding: 3px 6px 3px 10px; font-size: .82rem; font-weight: 600; }
+.ms-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; }
+.ms-chip-x:hover { background: rgba(58,96,156,.2); }
+.ms-opt-row { display: flex; align-items: flex-start; gap: 8px; }
+.ms-opt-row input[type="checkbox"] { margin-top: 3px; pointer-events: none; }
 .tb .ss { width: auto; }
 
 /* remote assistance request pop-up (shown on every page) */
@@ -1049,7 +1069,7 @@ tr:hover td { background: #eff5fd; }
   table.adaptive, table.adaptive > tbody { display: block; background: transparent; width: 100%; }
   table.adaptive > thead, table.adaptive tr:has(> th) { display: none; }
   table.adaptive tr { display: block; position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(20,40,80,.04); }
-  table.adaptive td { display: flex; justify-content: space-between; align-items: center; gap: 14px; border: 0; padding: 5px 0; text-align: right; white-space: normal !important; background: transparent !important; min-height: 0; }
+  table.adaptive td { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 14px; border: 0; padding: 5px 0; text-align: right; white-space: normal !important; background: transparent !important; min-height: 0; min-width: 0; }
   table.adaptive td::before { content: attr(data-label); flex: none; max-width: 42%; color: var(--muted); font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; text-align: left; }
   table.adaptive td[data-label=""]::before, table.adaptive td[colspan]::before { display: none; }
   table.adaptive td[data-label=""] { justify-content: flex-end; }
@@ -1057,7 +1077,10 @@ tr:hover td { background: #eff5fd; }
   table.adaptive td:first-child { font-weight: 700; }
   table.adaptive td.cell-check { position: absolute; top: 8px; right: 10px; padding: 0; }
   table.adaptive tr:has(td.cell-check) td:nth-child(2) { padding-right: 30px; }
-  table.adaptive td > * { max-width: 100%; }
+  /* the value side of every adaptive row: without min-width:0 a flex item won't shrink below its content's
+     intrinsic size, so a long unbroken string (an email address, a username) overflows past the card edge
+     instead of wrapping - this is what caused the text-overlap seen on phones. */
+  table.adaptive td > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   .table-wrap, .grid-table { overflow: visible; border: 0; border-radius: 0; }
   .grid-table table { min-width: 0; }
   tr:hover td { background: transparent; }
@@ -1201,12 +1224,19 @@ tr:hover td { background: #eff5fd; }
   .lg-submit, .lg-submit::after { transition: none; }
 }
 
-/* All users: name, email and the support categories may wrap; the rest stays on one line */
-.users-table table { min-width: 980px; }
-.users-table td { white-space: normal; vertical-align: middle; }
-.users-table td.nowrap, .users-table td:nth-child(5) { white-space: nowrap; }
-.users-table td.actions-cell { white-space: nowrap; width: 1%; }
-.users-table td:nth-child(4) .muted { max-width: 260px; }
+/* All users: name, email and the support categories may wrap; the rest stays on one line.
+   Desktop/tablet only - on a phone the table becomes adaptive cards (see the max-width:640px block
+   above), and these rules assume a real table layout (e.g. "width: 1%" to shrink the actions column
+   to fit its content) which, applied to a card's flex row instead, squeezes it to near zero width and
+   pushes the "More" button half outside the card. Declared later than the mobile block, so without this
+   media guard they would win the cascade (same specificity) and break the card layout on phones. */
+@media (min-width: 641px) {
+  .users-table table { min-width: 980px; }
+  .users-table td { white-space: normal; vertical-align: middle; }
+  .users-table td.nowrap, .users-table td:nth-child(5) { white-space: nowrap; }
+  .users-table td.actions-cell { white-space: nowrap; width: 1%; }
+  .users-table td:nth-child(4) .muted { max-width: 260px; }
+}
 
 /* Email inbox fits the screen: header and tabs stay put, the list and the open mail scroll on their own */
 .mail { align-items: stretch; min-height: 320px; }
@@ -1386,7 +1416,7 @@ tr:hover td { background: #eff5fd; }
    one consistent length instead. */
 .dash-stat-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
 .dash-stat-row .grid4 { display: contents; }
-@media (max-width: 1100px) { .dash-stat-row { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 1100px) { .dash-stat-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 340px) { .dash-stat-row { grid-template-columns: 1fr; } }
 
 /* Circular progress ring */
@@ -1408,3 +1438,8 @@ tr:hover td { background: #eff5fd; }
 .stat-ring-label { font-weight: 700; font-size: .88rem; }
 .stat-ring-sub { color: var(--muted); font-size: .76rem; }
 @media (max-width: 860px) { .stat-ring { justify-content: flex-start; } }
+/* In the dashboard's stat row the ring shares a narrow grid column with the plain stat cards - fine on a
+   wide screen, but on a phone there isn't enough room left beside the 64px dial for the label/sublabel
+   text ("Resolved" / "1 of 3 closed"), so it wraps one word per line. Giving it the full row width here
+   fixes that without touching .stat-ring itself, which other pages use outside this grid. */
+@media (max-width: 640px) { .dash-stat-row .stat-ring { grid-column: 1 / -1; } }

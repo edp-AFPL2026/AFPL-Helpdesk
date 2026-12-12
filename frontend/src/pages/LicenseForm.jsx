@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { AutoCodeBadge, Breadcrumb, CurrencyInput, ErrorBox, ImportModal, Loading, downloadBlob, useDepartments, useFetch } from '../components/ui.jsx';
 import Select from '../components/Select.jsx';
 
-const KNOWN_PUBLISHERS = ['Anthropic', 'Adobe', 'Autodesk', 'Microsoft', 'OpenAI', 'SAP'];
+const KNOWN_PUBLISHERS = ['Anthropic', 'Adobe', 'Autodesk', 'Microsoft', 'OpenAI', 'SAP', 'WPS'];
 
 // Derive license suggestions from asset inventory
 function buildSuggestions(items) {
@@ -321,6 +321,7 @@ export default function LicenseForm() {
                 <option value="Microsoft" data-description="Office 365, Windows, Azure, Visual Studio">Microsoft</option>
                 <option value="OpenAI" data-description="ChatGPT, GPT-4, API access">OpenAI</option>
                 <option value="SAP" data-description="ERP, CRM, HANA, business applications">SAP</option>
+                <option value="WPS" data-description="WPS Office, Writer, Spreadsheets, Presentation">WPS</option>
                 <option value="Other" data-description="Any other publisher not listed above">Other</option>
               </Select>
               {form.publisher === 'Other' && (

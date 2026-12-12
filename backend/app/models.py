@@ -523,6 +523,34 @@ class AssetCategory(Base):
     children: Mapped[list["AssetCategory"]] = relationship(back_populates="parent")
 
 
+class AssetBrandOption(Base):
+    """Brand pick-list for the asset form, grouped by IT / Non-IT category."""
+
+    __tablename__ = "asset_brand_options"
+    __table_args__ = (UniqueConstraint("asset_category", "value", name="uq_asset_brand_option"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_category: Mapped[str] = mapped_column(String(20), index=True)  # "it" | "non_it" | "all"
+    value: Mapped[str] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AssetSpecOption(Base):
+    """One entry in a master pick-list for the asset Specifications form (Operating System,
+    Processor, RAM Type, Storage, Graphics) - keeps spec values consistent across assets instead
+    of free text drifting ('Win 11', 'Windows11', 'windows 11 pro', ...)."""
+
+    __tablename__ = "asset_spec_options"
+    __table_args__ = (UniqueConstraint("kind", "value", name="uq_asset_spec_option"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # os | processor | ram_type | storage | graphics
+    value: Mapped[str] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 asset_categories_map = Table(
     "asset_categories_map",
     Base.metadata,
@@ -583,6 +611,12 @@ class Asset(TimestampMixin, Base):
         cascade="all, delete-orphan", order_by="AssetRepair.date.desc()", lazy="selectin",
         back_populates="asset",
     )
+    # Warranty expiry reminders — same pattern as AMCContract.reminder_days / reminder_sent_days.
+    # reminder_days: comma-separated days before warranty_end to notify (e.g. "60,30,7").
+    # reminder_sent_days: which thresholds have already been emailed (so the hourly sweep never resends).
+    warranty_reminder_days: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    warranty_reminder_emails: Mapped[str | None] = mapped_column(String(500), nullable=True)  # extra recipients (comma-separated)
+    warranty_reminder_sent_days: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     @property
     def tag(self) -> str:

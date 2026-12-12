@@ -519,6 +519,27 @@ def notify_amc_expiring(
     )
 
 
+def notify_warranty_expiring(
+    to: str, name: str, asset_tag: str, asset_type: str, brand: str, model: str,
+    end_date_s: str, days_left: int, assigned_to_name: str | None = None,
+) -> None:
+    """Warranty expiry reminder — sent to admin and optionally to the user the asset is assigned to."""
+    when = "today" if days_left <= 0 else ("tomorrow" if days_left == 1 else f"in {days_left} days")
+    assigned_line = (
+        f"<p>Currently assigned to: <b>{escape(assigned_to_name)}</b></p>" if assigned_to_name else ""
+    )
+    send_email(
+        to,
+        f"Warranty expiring {when}: {asset_tag}",
+        f"<p>Hello {escape(name)},</p>"
+        f"<p>The warranty for asset <b>{escape(asset_tag)}</b> — {escape(asset_type)}"
+        + (f" ({escape(brand)} {escape(model)})" if brand or model else "")
+        + f" — is expiring <b>{when}</b> (on {escape(end_date_s)}).</p>"
+        f"{assigned_line}"
+        "<p>Please arrange an extended warranty or service contract if continued coverage is needed.</p>",
+    )
+
+
 def notify_license_expiring(
     to: str, name: str, code: str, product_name: str, publisher: str, end_date_s: str, days_left: int,
     total_seats: int, assigned_seats: int,

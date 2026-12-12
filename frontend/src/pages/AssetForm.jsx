@@ -3,91 +3,70 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, qs } from '../api.js';
 import { AutoCodeBadge, Breadcrumb, CurrencyInput, DepartmentSelect, ErrorBox, ImportModal, Loading, Success, downloadBlob, fmtDateTime, useFetch } from '../components/ui.jsx';
 import Select from '../components/Select.jsx';
+import MultiSelect from '../components/MultiSelect.jsx';
+import ComboBox from '../components/ComboBox.jsx';
 import { useAuth } from '../auth.jsx';
 
-// Which licenses are relevant for each asset type
-const TYPE_LICENSES = {
-  Desktop:    [{ name: 'Windows 11 Pro', pub: 'Microsoft', type: 'oem',          scope: 'per_device' }, { name: 'Microsoft 365 Apps', pub: 'Microsoft', type: 'subscription', scope: 'per_user' }, { name: 'Endpoint Protection', pub: '', type: 'subscription', scope: 'per_device' }],
-  CPU:        [{ name: 'Windows 11 Pro', pub: 'Microsoft', type: 'oem',          scope: 'per_device' }, { name: 'Microsoft 365 Apps', pub: 'Microsoft', type: 'subscription', scope: 'per_user' }],
-  Laptop:     [{ name: 'Windows 11 Pro', pub: 'Microsoft', type: 'oem',          scope: 'per_device' }, { name: 'Microsoft 365 Apps', pub: 'Microsoft', type: 'subscription', scope: 'per_user' }, { name: 'Endpoint Protection', pub: '', type: 'subscription', scope: 'per_device' }],
-  Server:     [{ name: 'Windows Server', pub: 'Microsoft', type: 'perpetual',    scope: 'per_device' }, { name: 'SQL Server',         pub: 'Microsoft', type: 'perpetual',    scope: 'per_device' }],
-  Printer:    [{ name: 'Printer Driver / Management Suite', pub: '', type: 'perpetual', scope: 'per_device' }],
-  Projector:  [],
-  Phone:      [{ name: 'Mobile Device Management (MDM)', pub: '', type: 'subscription', scope: 'per_device' }],
-  Tablet:     [{ name: 'Mobile Device Management (MDM)', pub: '', type: 'subscription', scope: 'per_device' }],
-};
-
-function SuggestedLicenses({ assetType }) {
-  const defs = TYPE_LICENSES[assetType];
-  const { data: existing } = useFetch(() => api('/api/licenses' + qs({ limit: 200 })), []);
+function LinkLicensesPanel({ assetType, linkIds, onChangeLinks }) {
+  const { data: existing } = useFetch(() => api('/api/licenses' + qs({ limit: 500 })), []);
   const [open, setOpen] = useState(true);
 
-  if (!defs || defs.length === 0) return null;
-
-  const existingItems = (existing?.items || []).filter((l) => !l.is_expired);
-  const matches = defs.map((d) => {
-    const found = existingItems.find((l) =>
-      l.name.toLowerCase().includes(d.name.split(' ')[0].toLowerCase()) ||
-      d.name.toLowerCase().includes(l.name.split(' ')[0].toLowerCase())
-    );
-    return { ...d, existing: found || null };
+  // Show every license, not just the ones that happen to be linkable right now - a license can only
+  // actually be assigned to this asset if it's active, per-device scoped (per_user is assigned to the
+  // person, not the device) and still has a free seat; everything else is listed but disabled, with why.
+  const all = existing?.items || [];
+  const items = all.map((l) => {
+    const reasons = [];
+    if (l.is_expired || l.status !== 'active') reasons.push('inactive/expired');
+    else if (l.scope !== 'per_device') reasons.push('assigned to people, not devices');
+    else if (l.available_seats <= 0) reasons.push('no seats available');
+    return { ...l, linkable: reasons.length === 0, reason: reasons[0] };
   });
-
-  const newLicenseLink = (d) =>
-    `/admin/licenses/new?prefill=${encodeURIComponent(JSON.stringify({ name: d.name, publisher: d.pub, license_type: d.type, scope: d.scope, total_seats: 1 }))}`;
+  const linkableCount = items.filter((l) => l.linkable).length;
 
   return (
     <div className="card" style={{ borderLeft: '4px solid var(--accent)', marginTop: 0, marginBottom: 0 }}>
       <div className="row spread" style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setOpen((o) => !o)}>
         <div>
-          <span style={{ fontWeight: 700 }}>🔑 Suggested Licenses</span>
+          <span style={{ fontWeight: 700 }}>🔑 Link Existing Licenses</span>
           <span className="muted small" style={{ marginLeft: 10 }}>
-            {matches.length} license type(s) typically needed for a <b>{assetType}</b>
+            {linkableCount} of {items.length} license(s) can be linked{assetType ? <> to a <b>{assetType}</b></> : null}
           </span>
         </div>
         <span className="muted" style={{ fontSize: 12 }}>{open ? '▲ Hide' : '▼ Show'}</span>
       </div>
 
       {open && (
-        <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {matches.map((m, i) => (
-            <div key={i} style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8,
-              background: m.existing ? 'rgba(22,163,74,.06)' : 'rgba(107,114,128,.05)',
-              border: `1px solid ${m.existing ? 'rgba(22,163,74,.2)' : 'rgba(107,114,128,.15)'}`,
-              borderRadius: 10, padding: '10px 14px',
-            }}>
-              <div>
-                <span style={{ fontWeight: 600, fontSize: 14 }}>{m.name}</span>
-                {m.pub && <span className="muted small" style={{ marginLeft: 8 }}>{m.pub}</span>}
-                <div className="muted small" style={{ marginTop: 2 }}>
-                  {m.type} · {m.scope.replace('_', '-')}
-                </div>
-              </div>
-              <div>
-                {m.existing ? (
-                  <Link
-                    to={`/admin/licenses/${m.existing.id}`}
-                    className="secondary sm"
-                    style={{ display: 'inline-block', padding: '4px 12px', borderRadius: 6, border: '1px solid var(--border)', background: 'rgba(22,163,74,.1)', color: 'var(--ok,#16a34a)', fontWeight: 600, fontSize: 13, textDecoration: 'none' }}
+        <div style={{ marginTop: 14 }}>
+          {items.length === 0 ? (
+            <div className="muted small">No licenses exist yet.</div>
+          ) : (
+            <>
+              <MultiSelect
+                value={linkIds}
+                onChange={onChangeLinks}
+                placeholder="Search licenses (e.g. Windows, ChatGPT, Claude…)"
+                aria-label="Licenses to link to this asset"
+              >
+                {items.map((l) => (
+                  <option
+                    key={l.id}
+                    value={l.id}
+                    disabled={!l.linkable}
+                    data-description={l.linkable ? `${l.publisher || '—'} · ${l.available_seats} seat(s) left` : `${l.publisher || '—'} · ${l.reason}`}
                   >
-                    ✓ View existing: {m.existing.code}
-                  </Link>
-                ) : (
-                  <Link
-                    to={newLicenseLink(m)}
-                    className="secondary sm"
-                    style={{ display: 'inline-block', padding: '4px 12px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 13, textDecoration: 'none', color: 'var(--accent)' }}
-                  >
-                    + Create license →
-                  </Link>
-                )}
+                    {l.name}
+                  </option>
+                ))}
+              </MultiSelect>
+              <div className="muted small" style={{ marginTop: 8 }}>
+                Each selected license assigns one seat to this asset as soon as it's created. Licenses can also be linked later from the asset's page.
               </div>
-            </div>
-          ))}
-          <div className="muted small" style={{ marginTop: 2 }}>
-            These are suggestions only — no action is required right now. Licenses can also be linked after the asset is created.
-          </div>
+            </>
+          )}
+          <Link to="/admin/licenses/new" style={{ display: 'inline-block', marginTop: 10, color: 'var(--accent)', fontWeight: 600, fontSize: 13 }}>
+            + Create new license →
+          </Link>
         </div>
       )}
     </div>
@@ -100,111 +79,168 @@ function SuggestedLicenses({ assetType }) {
    Stored as JSON in the existing `specs` text column; free-text fallback for
    any asset whose specs were saved before this schema existed.
    ─────────────────────────────────────────────────────────────────────────── */
+const SPEC_FIELD_TO_KIND = {
+  cpu: 'processor', ram: 'ram_type', storage: 'storage', gpu: 'graphics', os: 'os',
+  motherboard: 'motherboard', panel: 'panel_type',
+};
+
 const SPEC_SCHEMA = {
   /* ── IT Major ── */
   Desktop: [
-    { key: 'cpu',     label: 'Processor',   placeholder: 'e.g. Intel Core i5-12400' },
-    { key: 'ram',     label: 'RAM',          placeholder: 'e.g. 16 GB DDR4' },
-    { key: 'storage', label: 'Storage',      placeholder: 'e.g. 512 GB SSD' },
-    { key: 'gpu',     label: 'Graphics',     placeholder: 'e.g. NVIDIA GTX 1650 (optional)' },
-    { key: 'display', label: 'Display',      placeholder: 'e.g. 24" FHD (if bundled)' },
+    { key: 'cpu',         label: 'Processor',          placeholder: 'e.g. Intel Core i5-12400' },
+    { key: 'motherboard', label: 'Motherboard',         placeholder: 'e.g. Asus Prime B660M-A' },
+    { key: 'ram',         label: 'RAM',                 placeholder: 'e.g. 16 GB DDR4' },
+    { key: 'storage',     label: 'Storage',             placeholder: 'e.g. 512 GB SSD', multi: true },
+    { key: 'gpu',         label: 'Graphics',            placeholder: 'e.g. NVIDIA GTX 1650 (optional)' },
+    { key: 'display',     label: 'Display',             placeholder: 'e.g. 24" FHD (if bundled)' },
   ],
   CPU: [
-    { key: 'cpu',     label: 'Processor',   placeholder: 'e.g. Intel Core i5-12400' },
-    { key: 'ram',     label: 'RAM',          placeholder: 'e.g. 16 GB DDR4' },
-    { key: 'storage', label: 'Storage',      placeholder: 'e.g. 512 GB SSD' },
-    { key: 'gpu',     label: 'Graphics',     placeholder: 'e.g. Integrated / Discrete' },
+    { key: 'cpu',         label: 'Processor',          placeholder: 'e.g. Intel Core i5-12400' },
+    { key: 'motherboard', label: 'Motherboard',         placeholder: 'e.g. Asus Prime B660M-A' },
+    { key: 'ram',         label: 'RAM',                 placeholder: 'e.g. 16 GB DDR4' },
+    { key: 'storage',     label: 'Storage',             placeholder: 'e.g. 512 GB SSD', multi: true },
+    { key: 'gpu',         label: 'Graphics',            placeholder: 'e.g. Integrated / Discrete' },
   ],
   Laptop: [
     { key: 'cpu',     label: 'Processor',   placeholder: 'e.g. Intel Core i7-1265U' },
     { key: 'ram',     label: 'RAM',          placeholder: 'e.g. 16 GB LPDDR5' },
-    { key: 'storage', label: 'Storage',      placeholder: 'e.g. 512 GB NVMe SSD' },
+    { key: 'storage', label: 'Storage',      placeholder: 'e.g. 512 GB NVMe SSD', multi: true },
     { key: 'display', label: 'Display',      placeholder: 'e.g. 15.6" FHD IPS' },
     { key: 'battery', label: 'Battery',      placeholder: 'e.g. 56 Wh (~8 hrs)' },
   ],
   Server: [
-    { key: 'cpu',       label: 'Processor',         placeholder: 'e.g. Intel Xeon Silver 4214R' },
-    { key: 'ram',       label: 'RAM',                placeholder: 'e.g. 64 GB ECC DDR4' },
-    { key: 'storage',   label: 'Storage / RAID',     placeholder: 'e.g. 4 × 1.8 TB SAS (RAID 5)' },
-    { key: 'raid',      label: 'RAID Controller',    placeholder: 'e.g. HP Smart Array P408i' },
-    { key: 'form',      label: 'Form Factor',        placeholder: 'e.g. 2U rack' },
-    { key: 'network',   label: 'Network Ports',      placeholder: 'e.g. 4 × 1GbE' },
-    { key: 'power',     label: 'PSU',                placeholder: 'e.g. 2 × 500 W redundant' },
+    /* General */
+    { key: 'form_factor',   label: 'Form Factor',           placeholder: 'e.g. Rack / Tower / Blade' },
+    { key: 'rack_units',    label: 'Rack Units (U)',         placeholder: 'e.g. 2U' },
+    /* Processor */
+    { key: 'cpu',           label: 'Processor',             placeholder: 'e.g. Intel Xeon Silver 4214R' },
+    { key: 'cpu_sockets',   label: 'CPU Sockets',           placeholder: 'e.g. 2' },
+    { key: 'cpu_cores',     label: 'Total Cores',           placeholder: 'e.g. 24 (12 per socket)' },
+    /* Memory */
+    { key: 'ram',           label: 'RAM Installed',         placeholder: 'e.g. 64 GB ECC DDR4' },
+    { key: 'ram_slots',     label: 'RAM Slots',             placeholder: 'e.g. 24 DIMM slots' },
+    { key: 'ram_max',       label: 'Max RAM Capacity',      placeholder: 'e.g. 3 TB' },
+    { key: 'ram_speed',     label: 'RAM Speed',             placeholder: 'e.g. 3200 MHz' },
+    /* Storage */
+    { key: 'storage',       label: 'Storage / RAID',        placeholder: 'e.g. 4 × 1.8 TB SAS (RAID 5)', multi: true },
+    { key: 'drive_bays',    label: 'Drive Bays',            placeholder: 'e.g. 8 × 2.5" SFF' },
+    { key: 'drive_types',   label: 'Supported Drive Types', placeholder: 'e.g. SAS, SATA, NVMe SSD' },
+    /* RAID */
+    { key: 'raid',          label: 'RAID Controller',       placeholder: 'e.g. HP Smart Array P408i' },
+    { key: 'raid_levels',   label: 'RAID Levels',           placeholder: 'e.g. 0, 1, 5, 6, 10' },
+    /* Network */
+    { key: 'network',       label: 'Network Ports',         placeholder: 'e.g. 4 × 1GbE LOM' },
+    { key: 'network_exp',   label: 'Network Expansion',     placeholder: 'e.g. 2 × PCIe NIC slots' },
+    /* Expansion */
+    { key: 'pcie_slots',    label: 'PCIe Slots',            placeholder: 'e.g. 3 × PCIe 4.0 x16' },
+    { key: 'gpu',           label: 'GPU / Accelerator',     placeholder: 'e.g. NVIDIA Tesla T4 (optional)' },
+    /* Power */
+    { key: 'psu',           label: 'Power Supply',          placeholder: 'e.g. 2 × 800W Platinum' },
+    { key: 'psu_redundancy',label: 'PSU Redundancy',        placeholder: 'e.g. Hot-plug redundant' },
+    /* Management */
+    { key: 'mgmt',          label: 'Remote Management',     placeholder: 'e.g. iDRAC9 / iLO5 / IPMI 2.0' },
+    /* OS */
+    { key: 'os_support',    label: 'Supported OS / Hypervisors', placeholder: 'e.g. Windows Server, RHEL, VMware ESXi' },
+    /* Physical */
+    { key: 'dimensions',    label: 'Dimensions (H×W×D)',    placeholder: 'e.g. 86.8 × 482.0 × 785.0 mm' },
+    { key: 'weight',        label: 'Weight',                placeholder: 'e.g. 26.9 kg (max config)' },
   ],
   Monitor: [
     { key: 'size',         label: 'Screen Size',    placeholder: 'e.g. 24"' },
-    { key: 'resolution',   label: 'Resolution',     placeholder: 'e.g. 1920 × 1080' },
-    { key: 'panel',        label: 'Panel Type',     placeholder: 'e.g. IPS / VA / TN' },
-    { key: 'refresh_rate', label: 'Refresh Rate',   placeholder: 'e.g. 75 Hz' },
-    { key: 'ports',        label: 'Ports',          placeholder: 'e.g. HDMI, DisplayPort, VGA' },
+    { key: 'resolution',   label: 'Resolution',     placeholder: 'e.g. 1920 × 1080',
+      options: ['1366 × 768 (HD)', '1920 × 1080 (Full HD)', '2560 × 1440 (QHD)', '3840 × 2160 (4K UHD)'] },
+    { key: 'panel',        label: 'Panel Type',     placeholder: 'e.g. IPS',
+      options: ['IPS', 'VA', 'TN', 'OLED', 'QLED', 'Mini-LED'] },
+    { key: 'refresh_rate', label: 'Refresh Rate',   placeholder: 'e.g. 75 Hz',
+      options: ['60 Hz', '75 Hz', '100 Hz', '120 Hz', '144 Hz', '165 Hz', '240 Hz'] },
+    { key: 'ports',        label: 'Ports',          placeholder: 'e.g. HDMI, DisplayPort, VGA',
+      options: ['HDMI', 'DisplayPort', 'VGA', 'HDMI + VGA', 'HDMI + DisplayPort', 'HDMI + DisplayPort + VGA', 'USB-C', 'USB-C + HDMI'] },
   ],
   Printer: [
-    { key: 'print_tech',    label: 'Print Technology', placeholder: 'e.g. Laser / Inkjet / Dot matrix' },
-    { key: 'color',         label: 'Color / Mono',     placeholder: 'e.g. Color' },
-    { key: 'print_speed',   label: 'Print Speed',      placeholder: 'e.g. 30 ppm' },
-    { key: 'max_paper',     label: 'Max Paper Size',   placeholder: 'e.g. A3' },
-    { key: 'duplex',        label: 'Duplex',           placeholder: 'e.g. Auto duplex' },
-    { key: 'connectivity',  label: 'Connectivity',     placeholder: 'e.g. USB, LAN, Wi-Fi' },
+    { key: 'print_tech',   label: 'Print Technology', placeholder: 'e.g. Laser',
+      options: ['Laser', 'Inkjet', 'Dot Matrix', 'Thermal', 'LED'] },
+    { key: 'color',        label: 'Color / Mono',     placeholder: 'e.g. Color',
+      options: ['Color', 'Monochrome', 'Color + Mono'] },
+    { key: 'print_speed',  label: 'Print Speed',      placeholder: 'e.g. 30 ppm' },
+    { key: 'max_paper',    label: 'Max Paper Size',   placeholder: 'e.g. A4',
+      options: ['A3', 'A4', 'A5', 'Letter', 'Legal', 'A3+'] },
+    { key: 'duplex',       label: 'Duplex',           placeholder: 'e.g. Auto duplex',
+      options: ['Auto duplex', 'Manual duplex', 'Simplex only'] },
+    { key: 'connectivity', label: 'Connectivity',     placeholder: 'e.g. USB, LAN, Wi-Fi',
+      options: ['USB', 'LAN (Ethernet)', 'Wi-Fi', 'USB + LAN', 'USB + Wi-Fi', 'USB + LAN + Wi-Fi', 'Bluetooth', 'NFC'] },
   ],
   Scanner: [
     { key: 'scan_speed',   label: 'Scan Speed',         placeholder: 'e.g. 40 ppm' },
-    { key: 'resolution',   label: 'Optical Resolution', placeholder: 'e.g. 600 dpi' },
-    { key: 'max_paper',    label: 'Max Paper Size',     placeholder: 'e.g. A4' },
+    { key: 'resolution',   label: 'Optical Resolution', placeholder: 'e.g. 600 dpi',
+      options: ['300 dpi', '600 dpi', '1200 dpi', '2400 dpi', '4800 dpi'] },
+    { key: 'max_paper',    label: 'Max Paper Size',     placeholder: 'e.g. A4',
+      options: ['A3', 'A4', 'A5', 'Letter', 'Legal'] },
     { key: 'adf',          label: 'ADF Capacity',       placeholder: 'e.g. 50 sheets' },
-    { key: 'connectivity', label: 'Connectivity',       placeholder: 'e.g. USB 3.0, Wi-Fi' },
+    { key: 'connectivity', label: 'Connectivity',       placeholder: 'e.g. USB 3.0, Wi-Fi',
+      options: ['USB 2.0', 'USB 3.0', 'Wi-Fi', 'USB + Wi-Fi', 'LAN (Ethernet)', 'USB + LAN'] },
   ],
   Router: [
     { key: 'ports',      label: 'Ports',          placeholder: 'e.g. 4 × GbE LAN + 1 × WAN' },
-    { key: 'wifi',       label: 'Wi-Fi Standard', placeholder: 'e.g. Wi-Fi 6 (802.11ax)' },
+    { key: 'wifi',       label: 'Wi-Fi Standard', placeholder: 'e.g. Wi-Fi 6 (802.11ax)',
+      options: ['Wi-Fi 4 (802.11n)', 'Wi-Fi 5 (802.11ac)', 'Wi-Fi 6 (802.11ax)', 'Wi-Fi 6E', 'No Wi-Fi'] },
     { key: 'throughput', label: 'Throughput',     placeholder: 'e.g. 1800 Mbps' },
     { key: 'firmware',   label: 'Firmware',       placeholder: 'e.g. v2.1.4' },
     { key: 'ip',         label: 'IP Address',     placeholder: 'e.g. 192.168.1.1' },
   ],
   Switch: [
-    { key: 'ports',    label: 'No. of Ports',       placeholder: 'e.g. 24 × GbE, 2 × SFP' },
-    { key: 'managed',  label: 'Managed / Unmanaged',placeholder: 'e.g. Managed L2' },
-    { key: 'capacity', label: 'Switching Capacity', placeholder: 'e.g. 56 Gbps' },
-    { key: 'vlan',     label: 'VLAN Support',       placeholder: 'e.g. Yes, 802.1Q' },
-    { key: 'ip',       label: 'Management IP',      placeholder: 'e.g. 192.168.0.100' },
+    { key: 'ports',    label: 'No. of Ports',        placeholder: 'e.g. 24 × GbE, 2 × SFP' },
+    { key: 'managed',  label: 'Managed / Unmanaged', placeholder: 'e.g. Managed L2',
+      options: ['Managed L2', 'Managed L3', 'Smart / Web-managed', 'Unmanaged'] },
+    { key: 'capacity', label: 'Switching Capacity',  placeholder: 'e.g. 56 Gbps' },
+    { key: 'vlan',     label: 'VLAN Support',        placeholder: 'e.g. Yes, 802.1Q',
+      options: ['Yes, 802.1Q', 'No'] },
+    { key: 'ip',       label: 'Management IP',       placeholder: 'e.g. 192.168.0.100' },
   ],
   Projector: [
     { key: 'lumens',      label: 'Brightness',        placeholder: 'e.g. 3500 ANSI lumens' },
-    { key: 'resolution',  label: 'Native Resolution', placeholder: 'e.g. 1920 × 1080' },
+    { key: 'resolution',  label: 'Native Resolution', placeholder: 'e.g. 1920 × 1080',
+      options: ['800 × 600 (SVGA)', '1024 × 768 (XGA)', '1280 × 800 (WXGA)', '1920 × 1080 (Full HD)', '3840 × 2160 (4K)'] },
     { key: 'throw',       label: 'Throw Ratio',       placeholder: 'e.g. 1.5–1.9 : 1' },
     { key: 'lamp',        label: 'Lamp Life',         placeholder: 'e.g. 4000 hrs (normal mode)' },
-    { key: 'connectivity',label: 'Connectivity',      placeholder: 'e.g. HDMI, VGA, USB' },
+    { key: 'connectivity',label: 'Connectivity',      placeholder: 'e.g. HDMI, VGA, USB',
+      options: ['HDMI', 'VGA', 'HDMI + VGA', 'HDMI + VGA + USB', 'HDMI + USB-C', 'Wireless (Wi-Fi)'] },
   ],
   Phone: [
-    { key: 'os',       label: 'OS',       placeholder: 'e.g. Android 13' },
     { key: 'cpu',      label: 'Processor',placeholder: 'e.g. Snapdragon 695' },
     { key: 'ram',      label: 'RAM',      placeholder: 'e.g. 6 GB' },
-    { key: 'storage',  label: 'Storage',  placeholder: 'e.g. 128 GB' },
+    { key: 'storage',  label: 'Storage',  placeholder: 'e.g. 128 GB', multi: true },
     { key: 'sim',      label: 'SIM',      placeholder: 'e.g. Dual SIM (nano)' },
     { key: 'imei',     label: 'IMEI',     placeholder: 'e.g. 356938035643809' },
   ],
   Tablet: [
-    { key: 'os',       label: 'OS',       placeholder: 'e.g. Android 13 / iPadOS 17' },
     { key: 'cpu',      label: 'Processor',placeholder: 'e.g. Apple A15 Bionic' },
     { key: 'ram',      label: 'RAM',      placeholder: 'e.g. 8 GB' },
-    { key: 'storage',  label: 'Storage',  placeholder: 'e.g. 256 GB' },
+    { key: 'storage',  label: 'Storage',  placeholder: 'e.g. 256 GB', multi: true },
     { key: 'display',  label: 'Display',  placeholder: 'e.g. 10.9" Liquid Retina' },
   ],
 
   /* ── Office Equipment ── */
   AC: [
-    { key: 'capacity',    label: 'Cooling Capacity', placeholder: 'e.g. 1.5 ton' },
-    { key: 'ac_type',     label: 'Type',             placeholder: 'e.g. Split / Cassette / Window' },
-    { key: 'energy_star', label: 'Energy Rating',    placeholder: 'e.g. 5 Star BEE' },
-    { key: 'refrigerant', label: 'Refrigerant',      placeholder: 'e.g. R-32' },
+    { key: 'capacity',    label: 'Cooling Capacity', placeholder: 'e.g. 1.5 ton',
+      options: ['0.75 ton', '1 ton', '1.5 ton', '2 ton', '2.5 ton', '3 ton', '5 ton'] },
+    { key: 'ac_type',     label: 'Type',             placeholder: 'e.g. Split',
+      options: ['Split', 'Cassette', 'Window', 'Tower / Floor Standing', 'Ductable', 'Portable'] },
+    { key: 'energy_star', label: 'Energy Rating',    placeholder: 'e.g. 5 Star BEE',
+      options: ['1 Star BEE', '2 Star BEE', '3 Star BEE', '4 Star BEE', '5 Star BEE'] },
+    { key: 'refrigerant', label: 'Refrigerant',      placeholder: 'e.g. R-32',
+      options: ['R-22', 'R-32', 'R-410A', 'R-134a', 'R-290'] },
     { key: 'power',       label: 'Power Input',      placeholder: 'e.g. 1.5 kW' },
   ],
   UPS: [
     { key: 'kva',         label: 'KVA Rating',    placeholder: 'e.g. 10 KVA' },
     { key: 'kw',          label: 'Power (kW)',    placeholder: 'e.g. 8 kW' },
-    { key: 'battery',     label: 'Battery Type',  placeholder: 'e.g. VRLA / Lithium-ion' },
+    { key: 'battery',     label: 'Battery Type',  placeholder: 'e.g. VRLA',
+      options: ['VRLA (Sealed Lead Acid)', 'Lithium-ion', 'Li-Fe (LiFePO4)', 'Nickel Cadmium (NiCd)'] },
     { key: 'backup',      label: 'Backup Time',   placeholder: 'e.g. 30 min at full load' },
-    { key: 'input_v',     label: 'Input Voltage', placeholder: 'e.g. 220–240 V' },
-    { key: 'phases',      label: 'Phases',        placeholder: 'e.g. Single / Three phase' },
+    { key: 'input_v',     label: 'Input Voltage', placeholder: 'e.g. 220–240 V',
+      options: ['100–120 V', '200–240 V', '220–240 V', '380–415 V (3-phase)'] },
+    { key: 'phases',      label: 'Phases',        placeholder: 'e.g. Single phase',
+      options: ['Single phase', 'Three phase'] },
   ],
 
   /* ── Non-IT Foundry Machines ── */
@@ -218,7 +254,8 @@ const SPEC_SCHEMA = {
     { key: 'control_system',    label: 'Control System',      placeholder: 'e.g. Siemens S7-300' },
     { key: 'power_kw',          label: 'Power Consumption',   placeholder: 'e.g. 75 kW' },
     { key: 'year_mfg',          label: 'Year of Manufacture', placeholder: 'e.g. 2019' },
-    { key: 'alloy',             label: 'Suitable Alloy',      placeholder: 'e.g. Aluminium, Zinc, Magnesium' },
+    { key: 'alloy', label: 'Suitable Alloy', placeholder: 'e.g. Aluminium A380',
+      options: ['Aluminium Alloy (A380)', 'Aluminium Alloy (ADC12)', 'Aluminium Alloy (A360)', 'Aluminium Alloy (LM6)', 'Zinc Alloy (Zamak 3)', 'Zinc Alloy (Zamak 5)', 'Zinc Alloy (Zamak 7)', 'Magnesium Alloy (AZ91D)', 'Magnesium Alloy (AM60B)', 'Copper / Brass Alloy', 'Lead Alloy', 'Tin Alloy'] },
   ],
   'LPDC Machine': [
     { key: 'clamping_force',  label: 'Clamping Force',      placeholder: 'e.g. 150 tons' },
@@ -229,7 +266,8 @@ const SPEC_SCHEMA = {
     { key: 'control_system',  label: 'Control System',      placeholder: 'e.g. PLC Siemens' },
     { key: 'power_kw',        label: 'Power Consumption',   placeholder: 'e.g. 40 kW' },
     { key: 'year_mfg',        label: 'Year of Manufacture', placeholder: 'e.g. 2020' },
-    { key: 'alloy',           label: 'Alloy Handled',       placeholder: 'e.g. Aluminium A380' },
+    { key: 'alloy', label: 'Suitable Alloy', placeholder: 'e.g. Aluminium A380',
+      options: ['Aluminium Alloy (A380)', 'Aluminium Alloy (ADC12)', 'Aluminium Alloy (A360)', 'Aluminium Alloy (LM6)', 'Zinc Alloy (Zamak 3)', 'Zinc Alloy (Zamak 5)', 'Magnesium Alloy (AZ91D)', 'Copper / Brass Alloy'] },
   ],
   GDC: [
     { key: 'mold_capacity', label: 'Mold Capacity',       placeholder: 'e.g. 50 kg' },
@@ -239,7 +277,8 @@ const SPEC_SCHEMA = {
     { key: 'cycle_time',    label: 'Avg Cycle Time',      placeholder: 'e.g. 120 sec' },
     { key: 'control_system',label: 'Control System',      placeholder: 'e.g. Manual / Semi-auto / Auto' },
     { key: 'power_kw',      label: 'Power Consumption',   placeholder: 'e.g. 15 kW' },
-    { key: 'alloy',         label: 'Alloy Handled',       placeholder: 'e.g. Aluminium, Brass' },
+    { key: 'alloy', label: 'Suitable Alloy', placeholder: 'e.g. Aluminium A380',
+      options: ['Aluminium Alloy (A380)', 'Aluminium Alloy (LM6)', 'Zinc Alloy (Zamak 3)', 'Copper / Brass Alloy', 'Cast Iron', 'Steel Alloy'] },
   ],
   VMC: [
     { key: 'table_size',   label: 'Table Size',              placeholder: 'e.g. 1000 × 500 mm' },
@@ -268,8 +307,101 @@ const SPEC_SCHEMA = {
   ],
 };
 
+/* Classify a value's platform — mirrors the same logic in AssetSpecMaster */
+function getSpecPlatform(val) {
+  const v = (val || '').toLowerCase();
+  if (v.includes('macos') || v.includes('ipados') || v.startsWith('apple ') || /apple\s+[am]\d/.test(v)) return 'mac';
+  if (v.startsWith('ios ') || v === 'ios') return 'mac';
+  if (v.includes('android') || v.includes('snapdragon') || v.includes('mediatek') ||
+      v.includes('dimensity') || v.includes('exynos') || v.includes('kirin') ||
+      v.includes('helio') || v.includes('unisoc')) return 'android';
+  return 'windows';
+}
+
+/* Brand-specific NON-MASTER overrides (display sizes, battery — not stored in AssetSpec master).
+   OS, Processor, RAM and Storage are driven by the master (filtered by platform) instead. */
+const BRAND_DISPLAY_OVERRIDES = {
+  apple: {
+    Laptop: {
+      display: ['13" Retina', '13.3" Retina', '13.6" Liquid Retina',
+                '14.2" Liquid Retina XDR', '15.3" Liquid Retina', '16.2" Liquid Retina XDR'],
+      battery: ['38.9 Wh', '49.9 Wh', '52.6 Wh', '58.2 Wh', '66.5 Wh', '70 Wh', '72.4 Wh', '100 Wh'],
+    },
+    Tablet: {
+      display: ['8.3" Liquid Retina', '10.9" Liquid Retina', '11" Liquid Retina',
+                '11" Ultra Retina XDR', '12.9" Liquid Retina XDR', '13" Ultra Retina XDR'],
+    },
+  },
+};
+
+/* Derive master-driven suggestions for a spec field, filtered by brand platform.
+   specValuesByKind is passed in from the fetch result.
+   Returns null when no filtering should apply (caller falls back to field.options / full master). */
+function brandMasterSuggestions(brandKey, resolvedType, fieldKey, specValuesByKind) {
+  if (brandKey !== 'apple') return null;
+
+  const platform = (() => {
+    if (['Laptop', 'Desktop', 'CPU', 'Server'].includes(resolvedType)) return 'mac';
+    if (resolvedType === 'Phone') return 'mac';   // iOS
+    if (resolvedType === 'Tablet') return 'mac';  // iPadOS
+    return null;
+  })();
+  if (!platform) return null;
+
+  const kind = { cpu: 'processor', ram: 'ram_type', storage: 'storage' }[fieldKey];
+  if (!kind) return null;
+
+  const all = specValuesByKind[kind] || [];
+
+  if (kind === 'processor') {
+    // Show only Mac-platform processors from master
+    return all.filter((v) => getSpecPlatform(v) === 'mac');
+  }
+  if (kind === 'ram_type') {
+    // For Apple: prefer Apple Unified Memory; fall back to all if none seeded yet
+    const apple = all.filter((v) => v.toLowerCase().includes('apple'));
+    return apple.length > 0 ? apple : all;
+  }
+  if (kind === 'storage') {
+    // SSD values are shared; show all SSD entries, exclude plain HDD labels
+    return all.filter((v) => v.toLowerCase().includes('ssd') || v.match(/^\d+ (gb|tb)$/i));
+  }
+  return null;
+}
+
+/* OS options for the OS Name ComboBox: when brand is Apple, show only Mac-platform OS from master */
+function brandMasterOsOptions(brandKey, resolvedType, specValuesByKind) {
+  if (brandKey !== 'apple') return null;
+  const all = specValuesByKind.os || [];
+  const platform = resolvedType === 'Phone' ? 'ios'
+    : resolvedType === 'Tablet' ? 'ipados'
+    : 'macos';
+  const filtered = all.filter((v) => {
+    const lv = v.toLowerCase();
+    if (platform === 'ios')    return lv.startsWith('ios');
+    if (platform === 'ipados') return lv.startsWith('ipados');
+    return lv.startsWith('macos');
+  });
+  // Fall back to all Mac-platform OS if specific filter returns nothing
+  return filtered.length > 0 ? filtered : all.filter((v) => getSpecPlatform(v) === 'mac');
+}
+
 /* Which asset types show OS / License key fields */
 const SHOW_OS_LICENSE = new Set(['Desktop', 'CPU', 'Laptop', 'Server', 'Phone', 'Tablet']);
+
+/* Brands relevant to Phone / Tablet — other IT brands are hidden when these types are selected */
+const PHONE_TABLET_BRANDS = new Set([
+  'Apple', 'Samsung', 'Sony', 'Google', 'Asus', 'Lenovo',
+  'Xiaomi', 'OnePlus', 'Realme', 'Oppo', 'Vivo',
+  'Motorola', 'Nokia', 'Huawei', 'LG', 'HTC',
+  'Nothing', 'iQOO', 'Poco', 'BlackBerry', 'Microsoft',
+]);
+
+/* Asset types that have a type-specific import template with individual spec columns */
+const TYPES_WITH_SPEC = new Set([
+  'Desktop','CPU','Laptop','Server','Monitor','Printer','Scanner','Router','Switch','Projector','Phone','Tablet',
+  'AC','UPS','HDPC Machine','LPDC Machine','GDC','VMC','HMC',
+]);
 
 /* Parse stored specs — returns structured object (from JSON) or null for legacy free-text */
 function parseSpecs(raw) {
@@ -278,10 +410,30 @@ function parseSpecs(raw) {
   catch { return null; }  // null = legacy free-text, show in fallback textarea
 }
 
-/* Serialize structured spec fields → compact JSON, or null if all blank */
+/* Serialize structured spec fields → compact JSON, or null if all blank.
+   Multi-entry fields (arrays) are joined with STORAGE_SEP before saving. */
 function serializeSpecs(fields) {
-  const filled = Object.fromEntries(Object.entries(fields).filter(([, v]) => v && v.trim()));
+  const filled = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (Array.isArray(v)) {
+      const joined = v.filter((s) => s && s.trim()).join(' + ');
+      if (joined) filled[k] = joined;
+    } else if (v && v.trim()) {
+      filled[k] = v;
+    }
+  }
   return Object.keys(filled).length ? JSON.stringify(filled) : null;
+}
+
+/* Multi-entry storage: stored as "512 GB SSD + 1 TB HDD" in specFields */
+const STORAGE_SEP = ' + ';
+function storageToEntries(val) {
+  if (!val) return [''];
+  const parts = val.split(STORAGE_SEP).map((s) => s.trim()).filter(Boolean);
+  return parts.length ? parts : [''];
+}
+function entriesToStorage(arr) {
+  return arr.filter((s) => s.trim()).join(STORAGE_SEP) || '';
 }
 
 const ASSET_GROUPS = [
@@ -313,8 +465,8 @@ const STATUS_LABEL = {
 };
 
 const EMPTY = {
-  asset_group: '', type: '', type_other: '', brand: '', model: '', serial_number: '', sap_product_code: '', status: 'in_store',
-  purchase_date: '', invoice_no: '', purchase_cost: '', warranty_start: '', warranty_end: '',
+  asset_group: '', type: '', type_other: '', brand: '', brand_other: '', model: '', serial_number: '', sap_product_code: '', status: 'in_store',
+  purchase_date: '', invoice_no: '', purchase_cost: '', warranty_start: '', warranty_end: '', warranty_reminder_days: '', warranty_reminder_emails: '',
   department: '', location: '', specs: '', specFields: {}, os_name: '', license_key: '', notes: '',
 };
 
@@ -330,6 +482,14 @@ export default function AssetForm() {
     [editId]
   );
   const { data: nextTag } = useFetch(() => (editId ? Promise.resolve(null) : api('/api/assets/next-tag')), [editId]);
+  const { data: specOptions } = useFetch(() => api('/api/asset-specs'), []);
+  const { data: brandOptions } = useFetch(() => api('/api/asset-brands'), []);
+  const specValuesByKind = {};
+  (specOptions || []).forEach((o) => { (specValuesByKind[o.kind] ??= []).push(o.value); });
+  // Sort kinds whose values start with a number numerically (e.g. "2 GB" < "12 GB" < "128 GB")
+  ['ram_type', 'storage'].forEach((k) => {
+    specValuesByKind[k]?.sort((a, b) => parseFloat(a) - parseFloat(b));
+  });
   // For non-admin/non-asset-manager users, default department to their own department
   const isFullAccess = user?.role === 'admin' || user?.is_asset_manager;
   const defaultDept = (!editId && !isFullAccess) ? (user?.department || '') : '';
@@ -345,14 +505,22 @@ export default function AssetForm() {
   const [msg, setMsg] = useState({ error: '', ok: '' });
   const [saving, setSaving] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [linkLicenseIds, setLinkLicenseIds] = useState([]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   const downloadTemplate = async () => {
     try {
       const group = f.asset_group || 'it_major';
-      const groupLabel = ASSET_GROUPS.find((g) => g.key === group)?.label || 'Asset';
-      const filename = `asset-import-${group}.xlsx`;
-      downloadBlob(await api(`/api/assets/import-template?group=${encodeURIComponent(group)}`, { blob: true }), filename);
+      const type  = f.type && f.type !== 'Other' ? f.type : null;
+      let url, filename;
+      if (type && TYPES_WITH_SPEC.has(type)) {
+        url      = `/api/assets/import-template?type=${encodeURIComponent(type)}`;
+        filename = `asset-import-${type.toLowerCase().replace(/ /g, '-')}.xlsx`;
+      } else {
+        url      = `/api/assets/import-template?group=${encodeURIComponent(group)}`;
+        filename = `asset-import-${group}.xlsx`;
+      }
+      downloadBlob(await api(url, { blob: true }), filename);
     } catch (err) {
       setMsg({ error: err.message, ok: '' });
     }
@@ -366,12 +534,13 @@ export default function AssetForm() {
         asset_group: grp ? grp.key : '',
         type: knownType ? existing.type : (grp ? 'Other' : existing.type),
         type_other: knownType ? '' : existing.type,
-        brand: existing.brand || '', model: existing.model || '',
+        brand: existing.brand || '', brand_other: '', model: existing.model || '',
         serial_number: existing.serial_number || '', sap_product_code: existing.sap_product_code || '',
         status: existing.status,
         purchase_date: existing.purchase_date || '', invoice_no: existing.invoice_no || '',
         purchase_cost: existing.purchase_cost ?? '', warranty_start: existing.warranty_start || '',
-        warranty_end: existing.warranty_end || '',
+        warranty_end: existing.warranty_end || '', warranty_reminder_days: existing.warranty_reminder_days || '',
+        warranty_reminder_emails: existing.warranty_reminder_emails || '',
         department: existing.department || '', location: existing.location || '',
         specs: existing.specs || '',
         specFields: parseSpecs(existing.specs) || {},
@@ -392,11 +561,13 @@ export default function AssetForm() {
 
   const basePayload = () => ({
     type: (f.type === 'Other' ? f.type_other : f.type).trim(),
-    brand: f.brand || null, model: f.model || null, serial_number: f.serial_number || null,
+    brand: (f.brand === 'Other' ? f.brand_other.trim() : f.brand) || null, model: f.model || null, serial_number: f.serial_number || null,
     sap_product_code: f.sap_product_code.trim(),
     purchase_date: f.purchase_date || null, invoice_no: f.invoice_no || null,
     purchase_cost: f.purchase_cost === '' ? null : Number(f.purchase_cost),
     warranty_start: f.warranty_start || null, warranty_end: f.warranty_end || null,
+    warranty_reminder_days: f.warranty_reminder_days || null,
+    warranty_reminder_emails: f.warranty_reminder_emails || null,
     department: f.department || null, location: f.location || null,
     specs: (SPEC_SCHEMA[f.type === 'Other' ? '' : f.type] ? serializeSpecs(f.specFields) : f.specs || null),
     os_name: f.os_name || null, license_key: f.license_key || null, notes: f.notes || null,
@@ -405,6 +576,7 @@ export default function AssetForm() {
   const resetForAnother = () => {
     setF(EMPTY);
     setAttachment(null);
+    setLinkLicenseIds([]);
     if (attachmentInput.current) attachmentInput.current.value = '';
   };
 
@@ -413,6 +585,7 @@ export default function AssetForm() {
     setMsg({ error: '', ok: '' });
     setSaving(true);
     try {
+      let linkFailures = 0;
       if (editId) {
         await api(`/api/assets/${editId}`, { method: 'PATCH', json: basePayload() });
       } else {
@@ -422,13 +595,23 @@ export default function AssetForm() {
           if (v !== null && v !== undefined) form.append(k, v);
         });
         if (attachment) form.append('file', attachment);
-        await api('/api/assets/create-with-attachment', { method: 'POST', form });
+        const created = await api('/api/assets/create-with-attachment', { method: 'POST', form });
+        for (const licId of linkLicenseIds) {
+          try {
+            await api(`/api/licenses/${licId}/assign`, { method: 'POST', json: { asset_id: created.id } });
+          } catch {
+            linkFailures += 1;
+          }
+        }
       }
+      const linkNote = linkLicenseIds.length
+        ? (linkFailures ? ` (${linkLicenseIds.length - linkFailures}/${linkLicenseIds.length} license(s) linked)` : ' with license(s) linked')
+        : '';
       if (addAnother) {
         resetForAnother();
-        setMsg({ error: '', ok: 'Asset added. Add another below.' });
+        setMsg({ error: '', ok: `Asset added${linkNote}. Add another below.` });
       } else {
-        navigate('/admin/assets', { state: { toast: editId ? 'Asset updated' : 'Asset added' } });
+        navigate('/admin/assets', { state: { toast: `${editId ? 'Asset updated' : 'Asset added'}${linkNote}` } });
       }
     } catch (err) {
       setMsg({ error: err.message, ok: '' });
@@ -514,8 +697,13 @@ export default function AssetForm() {
         </div>
         {!editId && (
           <div className="row">
-            <button type="button" className="secondary sm" onClick={downloadTemplate} title={`Download ${ASSET_GROUPS.find((g) => g.key === f.asset_group)?.label || 'asset'} import template`}>
-              ⬇ Template{f.asset_group ? ` (${ASSET_GROUPS.find((g) => g.key === f.asset_group)?.label || ''})` : ''}
+            <button type="button" className="secondary sm" onClick={downloadTemplate}
+              title={f.type && f.type !== 'Other' && TYPES_WITH_SPEC.has(f.type)
+                ? `Download ${f.type}-specific template with individual spec columns`
+                : `Download ${ASSET_GROUPS.find((g) => g.key === f.asset_group)?.label || 'asset'} import template`}>
+              ⬇ Template{f.type && f.type !== 'Other' && TYPES_WITH_SPEC.has(f.type)
+                ? ` (${f.type})`
+                : f.asset_group ? ` (${ASSET_GROUPS.find((g) => g.key === f.asset_group)?.label || ''})` : ''}
             </button>
             <button type="button" className="secondary sm" onClick={() => setImportOpen(true)}>
               Import
@@ -585,7 +773,33 @@ export default function AssetForm() {
                 <div className={isMinor ? 'grid2' : 'grid3'}>
                   <div className="field">
                     <label>Brand</label>
-                    <input value={f.brand} onChange={set('brand')} />
+                    <ComboBox
+                      value={f.brand}
+                      onChange={(e) => setF({ ...f, brand: e.target.value, brand_other: '' })}
+                      options={[
+                        ...(brandOptions || [])
+                          .filter((b) => !selectedGroup || b.asset_category === selectedGroup.category || b.asset_category === 'all')
+                          .filter((b) => !['Phone', 'Tablet'].includes(f.type) || PHONE_TABLET_BRANDS.has(b.value))
+                          .map((b) => b.value),
+                        ...(['Phone', 'Tablet'].includes(f.type) || selectedGroup?.key === 'non_it_machine' ? ['Other'] : []),
+                      ]}
+                      placeholder={
+                        f.type === 'Phone'  ? 'e.g. Apple, Samsung, OnePlus' :
+                        f.type === 'Tablet' ? 'e.g. Apple, Samsung, Lenovo'  :
+                        selectedGroup?.key === 'non_it_machine' ? 'e.g. Buhler, Toshiba, Frech' :
+                        'e.g. Dell, Lenovo, HP'
+                      }
+                    />
+                    {f.brand === 'Other' && (['Phone', 'Tablet'].includes(f.type) || selectedGroup?.key === 'non_it_machine') && (
+                      <input
+                        value={f.brand_other}
+                        onChange={(e) => setF({ ...f, brand_other: e.target.value })}
+                        placeholder="Enter brand name"
+                        required
+                        maxLength={80}
+                        style={{ marginTop: 6 }}
+                      />
+                    )}
                   </div>
                   <div className="field">
                     <label>Model</label>
@@ -630,7 +844,7 @@ export default function AssetForm() {
         </div>
 
         {!editId && f.type && f.type !== 'Other' && f.asset_group === 'it_major' && (
-          <SuggestedLicenses assetType={f.type} />
+          <LinkLicensesPanel assetType={f.type} linkIds={linkLicenseIds} onChangeLinks={setLinkLicenseIds} />
         )}
 
         {(() => {
@@ -665,16 +879,44 @@ export default function AssetForm() {
                 )}
               </div>
               {!isMinorGroup && (
-                <div className="grid2">
-                  <div className="field">
-                    <label>{warrantyLabel} start</label>
-                    <input type="date" value={f.warranty_start} onChange={set('warranty_start')} />
+                <>
+                  <div className="grid2">
+                    <div className="field">
+                      <label>{warrantyLabel} start</label>
+                      <input type="date" value={f.warranty_start} onChange={set('warranty_start')} />
+                    </div>
+                    <div className="field">
+                      <label>{warrantyLabel} end</label>
+                      <input type="date" value={f.warranty_end} onChange={set('warranty_end')} />
+                    </div>
                   </div>
-                  <div className="field">
-                    <label>{warrantyLabel} end</label>
-                    <input type="date" value={f.warranty_end} onChange={set('warranty_end')} />
+                  <div className="grid2" style={{ marginTop: 8 }}>
+                    <div className="field">
+                      <label>Reminder days before expiry</label>
+                      <input
+                        type="text"
+                        value={f.warranty_reminder_days}
+                        onChange={set('warranty_reminder_days')}
+                        placeholder="e.g. 60,30,15,7"
+                      />
+                      <small style={{ display: 'block', color: 'var(--muted)', marginTop: 3 }}>
+                        Comma-separated. Only applies when an expiry date is set.
+                      </small>
+                    </div>
+                    <div className="field">
+                      <label>Reminder email addresses</label>
+                      <input
+                        type="text"
+                        value={f.warranty_reminder_emails}
+                        onChange={set('warranty_reminder_emails')}
+                        placeholder="it@example.com, manager@example.com"
+                      />
+                      <small style={{ display: 'block', color: 'var(--muted)', marginTop: 3 }}>
+                        Extra recipients. Admins are always notified.
+                      </small>
+                    </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
           );
@@ -720,6 +962,9 @@ export default function AssetForm() {
           const showOsLic = SHOW_OS_LICENSE.has(resolvedType);
           const legacySpecs = !schema && f.specs && parseSpecs(f.specs) === null ? f.specs : '';
           const gk = ASSET_GROUPS.find((g) => g.key === f.asset_group)?.key || '';
+          // Brand-driven master filtering
+          const brandKey = (f.brand || '').trim().toLowerCase();
+          const brandDisplayOverrides = BRAND_DISPLAY_OVERRIDES[brandKey]?.[resolvedType] || {};
           const specsCardTitle =
             gk === 'non_it_machine' ? 'Machine Specifications' :
             gk === 'office_equipment' ? 'Equipment Specifications' :
@@ -742,7 +987,13 @@ export default function AssetForm() {
                 <div className="grid2" style={{ marginBottom: 12 }}>
                   <div className="field">
                     <label>Operating system</label>
-                    <input value={f.os_name} onChange={set('os_name')} placeholder="e.g. Windows 11 Pro" />
+                    <ComboBox
+                      value={f.os_name}
+                      onChange={set('os_name')}
+                      options={brandMasterOsOptions(brandKey, resolvedType, specValuesByKind) || specValuesByKind.os || []}
+                      placeholder={brandKey === 'apple' ? (resolvedType === 'Phone' ? 'e.g. iOS 18' : resolvedType === 'Tablet' ? 'e.g. iPadOS 18' : 'e.g. macOS Sonoma 14') : 'e.g. Windows 11 Pro'}
+                      maxLength={120}
+                    />
                   </div>
                   <div className="field">
                     <label>License key</label>
@@ -754,20 +1005,141 @@ export default function AssetForm() {
               {/* Structured spec fields — rendered per type schema */}
               {schema && schema.length > 0 && (
                 <div className="grid2">
-                  {schema.map((field) => (
-                    <div className="field" key={field.key}>
-                      <label>{field.label}</label>
-                      <input
-                        value={f.specFields[field.key] || ''}
-                        onChange={(e) => setF((prev) => ({
-                          ...prev,
-                          specFields: { ...prev.specFields, [field.key]: e.target.value },
-                        }))}
-                        placeholder={field.placeholder}
-                        maxLength={120}
-                      />
-                    </div>
-                  ))}
+                  {schema.map((field) => {
+                    const kind = SPEC_FIELD_TO_KIND[field.key];
+                    // Priority: brand-driven master filter > display-only overrides > hardcoded field options > full master
+                    const baseSuggestions =
+                      brandMasterSuggestions(brandKey, resolvedType, field.key, specValuesByKind) ||
+                      brandDisplayOverrides[field.key] ||
+                      field.options ||
+                      (kind ? (specValuesByKind[kind] || []) : []);
+                    // Append "Other" to any field that has suggestions (so the user can type a custom value)
+                    const suggestions = baseSuggestions.length > 0
+                      ? [...baseSuggestions, 'Other']
+                      : baseSuggestions;
+
+                    if (field.multi) {
+                      /* State stores an actual string[] for multi fields; only serialised to "A + B" at save time.
+                         When loading a saved asset the value is a plain string, so convert it here. */
+                      const raw = f.specFields[field.key];
+                      const entries = Array.isArray(raw) ? raw : storageToEntries(raw || '');
+                      const updateEntry = (idx, val) => {
+                        const next = [...entries];
+                        next[idx] = val;
+                        setF((prev) => ({ ...prev, specFields: { ...prev.specFields, [field.key]: next } }));
+                      };
+                      const removeEntry = (idx) => {
+                        const next = entries.filter((_, i) => i !== idx);
+                        setF((prev) => ({ ...prev, specFields: { ...prev.specFields, [field.key]: next.length ? next : [''] } }));
+                      };
+                      const addEntry = () => {
+                        setF((prev) => ({ ...prev, specFields: { ...prev.specFields, [field.key]: [...entries, ''] } }));
+                      };
+                      return (
+                        <div className="field" key={field.key} style={{ gridColumn: entries.length > 1 ? 'span 2' : undefined }}>
+                          <label>{field.label}</label>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {entries.map((entry, idx) => (
+                              <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                  <div style={{ flex: 1 }}>
+                                    {suggestions.length > 0 ? (
+                                      <ComboBox
+                                        value={entry}
+                                        onChange={(e) => updateEntry(idx, e.target.value)}
+                                        options={suggestions}
+                                        placeholder={field.placeholder}
+                                        maxLength={120}
+                                      />
+                                    ) : (
+                                      <input
+                                        value={entry}
+                                        onChange={(e) => updateEntry(idx, e.target.value)}
+                                        placeholder={field.placeholder}
+                                        maxLength={120}
+                                      />
+                                    )}
+                                  </div>
+                                  {entries.length > 1 && (
+                                    <button
+                                      type="button"
+                                      className="secondary sm"
+                                      onClick={() => removeEntry(idx)}
+                                      title="Remove this drive"
+                                      style={{ padding: '0 10px', flexShrink: 0 }}
+                                    >
+                                      ✕
+                                    </button>
+                                  )}
+                                </div>
+                                {entry === 'Other' && (
+                                  <input
+                                    autoFocus
+                                    placeholder={`Enter custom ${field.label.toLowerCase()}…`}
+                                    maxLength={120}
+                                    onChange={(e) => { if (e.target.value) updateEntry(idx, e.target.value); }}
+                                    style={{ marginLeft: 0 }}
+                                  />
+                                )}
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              className="secondary sm"
+                              onClick={addEntry}
+                              style={{ alignSelf: 'flex-start', marginTop: 2 }}
+                            >
+                              + Add another drive
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="field" key={field.key}>
+                        <label>{field.label}</label>
+                        {suggestions.length > 0 ? (
+                          <>
+                            <ComboBox
+                              value={f.specFields[field.key] || ''}
+                              onChange={(e) => setF((prev) => ({
+                                ...prev,
+                                specFields: { ...prev.specFields, [field.key]: e.target.value },
+                              }))}
+                              options={suggestions}
+                              placeholder={field.placeholder}
+                              maxLength={120}
+                            />
+                            {f.specFields[field.key] === 'Other' && (
+                              <input
+                                autoFocus
+                                placeholder={`Enter custom ${field.label.toLowerCase()}…`}
+                                maxLength={120}
+                                style={{ marginTop: 6 }}
+                                onChange={(e) => {
+                                  if (e.target.value) setF((prev) => ({
+                                    ...prev,
+                                    specFields: { ...prev.specFields, [field.key]: e.target.value },
+                                  }));
+                                }}
+                              />
+                            )}
+                          </>
+                        ) : (
+                          <input
+                            value={f.specFields[field.key] || ''}
+                            onChange={(e) => setF((prev) => ({
+                              ...prev,
+                              specFields: { ...prev.specFields, [field.key]: e.target.value },
+                            }))}
+                            placeholder={field.placeholder}
+                            maxLength={120}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 

@@ -14,12 +14,14 @@ from app.models import AMCContract, AMCContractHistory, Asset, AssetAttachment, 
 from app.schemas import (
     AMCActivityItem, AMCContractBrief, AMCContractOut, AMCRenewalMonthPoint, AssetAssign, AssetAttachmentOut,
     AssetBrief, AssetDashboardOut, AssetDetail, AssetHistoryOut, AssetIn, AssetLicenseOut, AssetOut, AssetPage,
-    AssetRepairIn, AssetRepairOut, AssetStatusCount, AssetStatusUpdate, AssetTypeCount, AssetUpdate, MyAssetAmcOut,
-    UserAssetOverview, UserAssetSummary, UserBrief, VendorBrief, VendorTypeCount,
+    AssetRepairIn, AssetRepairOut, AssetStatusCount, AssetStatusUpdate, AssetTypeCount, AssetUpdate,
+    MyAssetAmcOut, UserAssetOverview, UserAssetSummary, UserBrief, VendorBrief, VendorTypeCount,
+    WarrantyReminderUpdate,
 )
 from app.services.asset_import import (
     build_export as build_asset_export, build_template as build_asset_import_template,
-    build_users_overview_export, import_assets,
+    build_template_for_type as build_type_template, build_users_overview_export, import_assets,
+    SPEC_SCHEMA as _ASSET_SPEC_SCHEMA,
 )
 from app.services import email as mail
 from app.services.notifications import notify
@@ -34,6 +36,29 @@ EXPIRY_WARNING_DAYS = 30  # matches app/routers/amc.py - kept here too so the da
 
 def _today() -> date:
     return datetime.now(timezone.utc).date()
+
+
+def _asset_in_scope(user: User, a: Asset) -> bool:
+    """False only for a user restricted to a scope that excludes this asset. Mirrors the priority order in
+    list_assets: an asset-group restriction (from "Add New Assets") is this person's own asset-management
+    scope and takes priority when set; the AMC-category restriction only applies as a fallback for someone
+    with no asset-group restriction of their own (a pure AMC-contract creator browsing to pick assets)."""
+    if user.role == "admin" or user.is_asset_manager:
+        return True
+    import json as _json
+    if user.can_create_assets and user.create_asset_groups:
+        try:
+            allowed_groups = _json.loads(user.create_asset_groups) if isinstance(user.create_asset_groups, str) else user.create_asset_groups
+        except Exception:
+            allowed_groups = []
+        return not allowed_groups or a.asset_group in allowed_groups
+    if user.can_create_amc and user.amc_category:
+        try:
+            allowed_cats = _json.loads(user.amc_category) if isinstance(user.amc_category, str) else user.amc_category
+        except Exception:
+            allowed_cats = []
+        return not allowed_cats or a.category in allowed_cats
+    return True
 
 
 def _vendor_brief(v: Vendor | None) -> VendorBrief | None:
@@ -133,6 +158,9 @@ def _out(a: Asset) -> AssetOut:
         department=a.department, owner_department=a.owner_department, location=a.location, assigned_date=a.assigned_date, specs=a.specs,
         os_name=a.os_name, license_key=a.license_key,
         notes=a.notes, is_archived=a.is_archived, created_at=a.created_at, amc_contracts=_amc_briefs(a),
+        warranty_reminder_days=a.warranty_reminder_days,
+        warranty_reminder_emails=a.warranty_reminder_emails,
+        warranty_reminder_sent_days=a.warranty_reminder_sent_days,
     )
 
 
@@ -186,9 +214,17 @@ def next_asset_tag(db: Session = Depends(get_db), _: User = Depends(require_asse
 @router.get("/import-template")
 def download_asset_import_template(
     group: str | None = Query(default=None, description="Asset group key — one of it_major, it_minor, office_equipment, non_it_machine"),
+    asset_type: str | None = Query(default=None, alias="type", description="Specific asset type for a type-specific template (e.g. Laptop, Server, Printer)"),
     _: User = Depends(require_asset_creator),
 ):
-    """A blank .xlsx (with an example row and a Read me sheet) for the given asset group."""
+    """A blank .xlsx template for import. Pass ?type=Laptop for a type-specific template with individual
+    spec columns, or ?group=it_major for the generic group template."""
+    if asset_type and asset_type in _ASSET_SPEC_SCHEMA:
+        safe_name = asset_type.lower().replace(" ", "-")
+        return Response(
+            content=build_type_template(asset_type), media_type=XLSX_TYPE,
+            headers={"Content-Disposition": f'attachment; filename="asset-import-{safe_name}.xlsx"'},
+        )
     safe_group = group if group in ("it_major", "it_minor", "office_equipment", "non_it_machine") else None
     filename = f"asset-import-{safe_group or 'template'}.xlsx"
     return Response(
@@ -241,16 +277,27 @@ def list_assets(
     from datetime import date as _date, timedelta as _td
     import json as _json
     stmt = select(Asset)
-    # Auto-restrict by AMC category permission when the user is not admin/asset_manager
-    if not (user.role == "admin" or user.is_asset_manager) and user.can_create_amc and user.amc_category:
-        try:
-            allowed_cats = _json.loads(user.amc_category) if isinstance(user.amc_category, str) else user.amc_category
-        except Exception:
-            allowed_cats = []
-        if allowed_cats and not category:
-            if len(allowed_cats) == 1:
-                stmt = stmt.where(Asset.category == allowed_cats[0])
-            else:
+    # Auto-restrict by permission scope when the user is not admin/asset_manager. The asset-group
+    # restriction (from "Add New Assets") takes priority when set - that's this person's own asset
+    # inventory scope. The AMC-category restriction only kicks in as a fallback for someone who has no
+    # asset-group restriction of their own, so a pure AMC-contract creator can still browse the inventory
+    # to pick which assets a contract covers. Without this priority, a person holding both permissions with
+    # non-overlapping scopes (e.g. assets restricted to "it_major", AMC restricted to "non_it" categories)
+    # would see the union of both instead of just their actual asset-management scope.
+    if not (user.role == "admin" or user.is_asset_manager):
+        if user.can_create_assets and user.create_asset_groups and not asset_group:
+            try:
+                allowed_groups = _json.loads(user.create_asset_groups) if isinstance(user.create_asset_groups, str) else user.create_asset_groups
+            except Exception:
+                allowed_groups = []
+            if allowed_groups:
+                stmt = stmt.where(Asset.asset_group.in_(allowed_groups))
+        elif user.can_create_amc and user.amc_category and not category:
+            try:
+                allowed_cats = _json.loads(user.amc_category) if isinstance(user.amc_category, str) else user.amc_category
+            except Exception:
+                allowed_cats = []
+            if allowed_cats:
                 stmt = stmt.where(Asset.category.in_(allowed_cats))
     if type:
         stmt = stmt.where(Asset.type == type)
@@ -562,10 +609,12 @@ def asset_dashboard(db: Session = Depends(get_db), _: User = Depends(require_ass
 
 
 @router.get("/{asset_id}", response_model=AssetDetail)
-def get_asset(asset_id: int, db: Session = Depends(get_db), _: User = Depends(require_asset_read_access)):
+def get_asset(asset_id: int, db: Session = Depends(get_db), user: User = Depends(require_asset_read_access)):
     a = db.get(Asset, asset_id)
     if not a:
         raise HTTPException(404, "Asset not found")
+    if not _asset_in_scope(user, a):
+        raise HTTPException(403, "You do not have permission to view this asset")
     return _detail(a, db)
 
 
@@ -588,7 +637,9 @@ def _new_asset(db: Session, data: AssetIn, user: User) -> Asset:
         brand=data.brand, model=data.model, serial_number=data.serial_number,
         sap_product_code=data.sap_product_code, purchase_date=data.purchase_date, purchase_cost=data.purchase_cost,
         invoice_no=data.invoice_no,
-        vendor_id=data.vendor_id, warranty_start=data.warranty_start, warranty_end=data.warranty_end, status=data.status.value,
+        vendor_id=data.vendor_id, warranty_start=data.warranty_start, warranty_end=data.warranty_end,
+        warranty_reminder_days=data.warranty_reminder_days, warranty_reminder_emails=data.warranty_reminder_emails,
+        status=data.status.value,
         assigned_to_id=data.assigned_to_id, department=current_department, owner_department=owner_dept, location=data.location,
         assigned_date=_today() if data.assigned_to_id else None,
         specs=data.specs, os_name=data.os_name,
@@ -627,6 +678,8 @@ def create_asset_with_attachment(
     vendor_id: int | None = Form(None),
     warranty_start: date | None = Form(None),
     warranty_end: date | None = Form(None),
+    warranty_reminder_days: str | None = Form(None),
+    warranty_reminder_emails: str | None = Form(None),
     status: str = Form("in_store"),
     assigned_to_id: int | None = Form(None),
     department: str | None = Form(None),
@@ -645,7 +698,9 @@ def create_asset_with_attachment(
     data = AssetIn(
         type=type, brand=brand, model=model, serial_number=serial_number, sap_product_code=sap_product_code.strip(),
         purchase_date=purchase_date, purchase_cost=purchase_cost, invoice_no=invoice_no, vendor_id=vendor_id,
-        warranty_start=warranty_start, warranty_end=warranty_end, status=status, assigned_to_id=assigned_to_id, department=department,
+        warranty_start=warranty_start, warranty_end=warranty_end, warranty_reminder_days=warranty_reminder_days,
+        warranty_reminder_emails=warranty_reminder_emails,
+        status=status, assigned_to_id=assigned_to_id, department=department,
         location=location, specs=specs, os_name=os_name,
         license_key=license_key, notes=notes,
     )
@@ -787,6 +842,21 @@ def update_asset_status(asset_id: int, data: AssetStatusUpdate, db: Session = De
     if data.status.value != a.status:
         _log(db, a, f"Status changed from {a.status.replace('_', ' ')} to {data.status.value.replace('_', ' ')}", user)
         a.status = data.status.value
+    db.commit()
+    return _out(a)
+
+
+@router.patch("/{asset_id}/warranty-reminder", response_model=AssetOut)
+def set_warranty_reminder(asset_id: int, data: WarrantyReminderUpdate, db: Session = Depends(get_db), _: User = Depends(require_asset_manager)):
+    """Set (or clear) the warranty expiry reminder schedule for an asset."""
+    a = db.get(Asset, asset_id)
+    if not a:
+        raise HTTPException(404, "Asset not found")
+    if not a.warranty_end:
+        raise HTTPException(400, "Asset has no warranty end date — set it first")
+    a.warranty_reminder_days = data.reminder_days
+    a.warranty_reminder_emails = data.reminder_emails
+    a.warranty_reminder_sent_days = None  # reset so reminders fire fresh with the new schedule
     db.commit()
     return _out(a)
 
@@ -939,7 +1009,7 @@ def add_repair(asset_id: int, data: AssetRepairIn, db: Session = Depends(get_db)
         raise HTTPException(404, "Asset not found")
     is_manager = user.role == "admin" or bool(user.is_asset_manager)
     is_assigned = a.assigned_to_id == user.id
-    if not is_manager and not is_assigned:
+    if not is_manager and not is_assigned and not user.can_create_assets:
         raise HTTPException(403, "Not authorised")
     r = AssetRepair(asset_id=asset_id, repair_type=data.repair_type, date=data.date,
         description=data.description, done_by=data.done_by, cost=data.cost,

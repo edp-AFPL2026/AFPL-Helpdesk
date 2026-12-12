@@ -34,6 +34,8 @@ const NewTicket = lazy(() => import('./pages/NewTicket.jsx'));
 const TicketDetail = lazy(() => import('./pages/TicketDetail.jsx'));
 const Halls = lazy(() => import('./pages/Halls.jsx'));
 const MyDashboard = lazy(() => import('./pages/MyDashboard.jsx'));
+const SupportDashboard = lazy(() => import('./pages/SupportDashboard.jsx'));
+const HodDashboard = lazy(() => import('./pages/HodDashboard.jsx'));
 const MyBookings = lazy(() => import('./pages/MyBookings.jsx'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard.jsx'));
 const AdminTickets = lazy(() => import('./pages/AdminTickets.jsx'));
@@ -52,6 +54,8 @@ const VendorForm = lazy(() => import('./pages/VendorForm.jsx'));
 const VendorDetail = lazy(() => import('./pages/VendorDetail.jsx'));
 const AdminAssets = lazy(() => import('./pages/AdminAssets.jsx'));
 const UsersAssetsOverview = lazy(() => import('./pages/UsersAssetsOverview.jsx'));
+const AssetSpecMaster = lazy(() => import('./pages/AssetSpecMaster.jsx'));
+const AssetBrandMaster = lazy(() => import('./pages/AssetBrandMaster.jsx'));
 const AssetForm = lazy(() => import('./pages/AssetForm.jsx'));
 const AssetDetail = lazy(() => import('./pages/AssetDetail.jsx'));
 const AssetHistory = lazy(() => import('./pages/AssetHistory.jsx'));
@@ -149,17 +153,7 @@ export default function App() {
           path="/support-dashboard"
           element={
             <Guard roles={['support']}>
-              <MyDashboard
-                endpoint="/api/dashboard/my-work"
-                overdueEndpoint="/api/dashboard/my-overdue-timeline"
-                ticketsEndpoint="/api/tickets/assigned"
-                title="My Dashboard"
-                subtitle="Tickets assigned to you, by the date they were raised"
-                listPath="/assigned"
-                empty="No tickets were assigned to you in this period."
-                showRequester
-                showAssignee={false}
-              />
+              <SupportDashboard />
             </Guard>
           }
         />
@@ -182,17 +176,7 @@ export default function App() {
           path="/department-dashboard"
           element={
             <Guard roles={['hod']}>
-              <MyDashboard
-                endpoint="/api/dashboard/department"
-                overdueEndpoint="/api/dashboard/department-overdue-timeline"
-                ticketsEndpoint="/api/tickets/department"
-                title="Department Dashboard"
-                subtitle="Every complaint raised by your department, by the date it was raised"
-                listPath="/department-tickets"
-                empty="No complaints were raised in your department in this period."
-                showRequester
-                showAssignee
-              />
+              <HodDashboard />
             </Guard>
           }
         />
@@ -242,6 +226,8 @@ export default function App() {
         <Route path="/admin/vendors/:id" element={<Guard vendorCreate><VendorDetail /></Guard>} />
         <Route path="/admin/assets" element={<Guard assetRead><AdminAssets /></Guard>} />
         <Route path="/admin/users-overview" element={<Guard assetRead><UsersAssetsOverview /></Guard>} />
+        <Route path="/admin/asset-specs" element={<Guard assetStaff><AssetSpecMaster /></Guard>} />
+        <Route path="/admin/asset-brands" element={<Guard assetStaff><AssetBrandMaster /></Guard>} />
         <Route path="/admin/assets/new" element={<Guard assetRead><AssetForm /></Guard>} />
         <Route path="/admin/assets/:id/edit" element={<Guard assetRead><AssetForm /></Guard>} />
         <Route path="/admin/assets/:id/history" element={<Guard assetRead><AssetHistory /></Guard>} />

@@ -42,6 +42,9 @@ const TONES = {
   '/my-assets': ['#3b82f6', '#2563eb'],
   '/my-assets/amc': ['#8b5cf6', '#7c3aed'],
   '/admin/approvals': ['#8b5cf6', '#6d28d9'],
+  'Spec Vault': ['#455a64', '#263238'],
+  '/admin/asset-specs': ['#1e88e5', '#1565c0'],
+  '/admin/asset-brands': ['#43a047', '#2e7d32'],
 };
 function NavIcon({ to, name, size = 16 }) {
   const key = to && to.includes('?') ? to.split('?')[1] : to;
@@ -131,6 +134,8 @@ const NAV = {
  * The menu for this person. Everything about halls sits in one "Hall Booking" group for every role:
  * booking a hall and your bookings for all; booking requests and hall management for the admin and hall managers.
  */
+const isITSupport = (user) => user?.role === 'support' && user?.department?.toLowerCase() === 'it';
+
 function navFor(user, hallManagement) {
   const hall = [
     ['/halls', 'Book a Hall', 'calendar'],
@@ -148,9 +153,9 @@ function navFor(user, hallManagement) {
     items = items.filter((i) => i.to !== '/notices');
   }
   // IT Department support users get extra capabilities: user password reset + asset assignment
+  // (asset access itself now comes from the "Company Assets" / "Spec Vault" groups below, via isITSupport)
   if (user.role === 'support' && user.department?.toLowerCase() === 'it') {
     items.push({ to: '/admin/users', label: 'User Management', icon: 'inbox' });
-    items.push({ to: '/admin/assets', label: 'Assets', icon: 'monitor' });
   }
   if (user.role === 'hod') {
     // Replace the flat dept items with a "My Department" group so the sidebar stays clean.
@@ -184,22 +189,24 @@ function navFor(user, hallManagement) {
       group: 'Users',
       icon: 'users',
       children: [
-        { to: '/admin/users?tab=create', label: 'Create user', icon: 'plus' },
-        { to: '/admin/users?tab=support', label: 'Support User', icon: 'inbox' },
-        { to: '/admin/users?tab=all', label: 'All users', icon: 'users' },
+        { to: '/admin/users?tab=create', label: 'Create User', icon: 'plus' },
+        { to: '/admin/users?tab=support', label: 'Support Team', icon: 'inbox' },
+        { to: '/admin/users?tab=all', label: 'All Users', icon: 'users' },
       ],
     });
   }
   items.push({ group: 'Hall Booking', icon: 'hall', children: hall.map(([to, label, icon]) => ({ to, label, icon })) });
-  // "My Assets" page is always accessible — it shows what's personally assigned to the user.
-  items.push({ to: '/my-assets', label: 'My Assets', icon: 'monitor' });
-  if (user.role === 'admin' || user.is_asset_manager || user.can_create_assets || user.can_create_amc || user.can_create_license || user.can_create_vendor) {
+  // "My Assets" page — only for users granted explicit access or with asset management rights.
+  if (user.role === 'admin' || user.is_asset_manager || user.can_view_my_assets) {
+    items.push({ to: '/my-assets', label: 'My Assets', icon: 'monitor' });
+  }
+  if (user.role === 'admin' || user.is_asset_manager || user.can_create_assets || user.can_create_amc || user.can_create_license || user.can_create_vendor || isITSupport(user)) {
     // AMC / IT assets: standalone from ticketing, grouped the same way as Hall Booking
     const assetLinks = [];
     // "All Records" opens the unified list (with its Assets/AMC/Vendors tabs) so every record is still
     // reachable from the sidebar. Vendors/Assets/AMC each jump straight to their own "Add" form, per request.
     const canVendors = user.role === 'admin' || user.is_asset_manager || user.can_create_vendor;
-    const canAssets = user.role === 'admin' || user.is_asset_manager || user.can_create_assets;
+    const canAssets = user.role === 'admin' || user.is_asset_manager || user.can_create_assets || isITSupport(user);
     const canAmc = user.role === 'admin' || user.is_asset_manager || user.can_create_amc;
     const canLicense = user.role === 'admin' || user.is_asset_manager || user.can_create_license;
     if (canVendors || canAssets || canAmc || canLicense) assetLinks.push(['/admin/assets', 'All Records', 'list']);
@@ -213,6 +220,17 @@ function navFor(user, hallManagement) {
       group: 'Company Assets',
       icon: 'monitor',
       children: assetLinks.map(([to, label, icon]) => ({ to, label, icon })),
+    });
+  }
+  // "Spec Vault": admin/asset-manager only — the pick-lists for the asset Specifications form.
+  if (user.role === 'admin' || user.is_asset_manager) {
+    items.push({
+      group: 'Spec Vault',
+      icon: 'tag',
+      children: [
+        ['/admin/asset-specs', 'IT Assets', 'monitor'],
+        ['/admin/asset-brands', 'Non-IT Assets', 'circuit'],
+      ].map(([to, label, icon]) => ({ to, label, icon })),
     });
   }
   return items;

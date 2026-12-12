@@ -45,7 +45,7 @@ export default function AdminLicenses() {
 
   const exportCSV = async () => {
     try {
-      downloadBlob(await api('/api/licenses/export/csv', { blob: true }), `licenses_${new Date().toISOString().slice(0, 10)}.csv`);
+      downloadBlob(await api('/api/licenses/export/csv', { blob: true }), `licenses-export-${new Date().toISOString().slice(0, 10)}.xlsx`);
     } catch (err) {
       setMsg(err.message);
     }

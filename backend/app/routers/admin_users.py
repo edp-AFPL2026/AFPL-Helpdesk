@@ -17,7 +17,9 @@ from app.services.usernames import check_new_username, suggest_username
 from app.services.assignment import SUPPORT_CAPABLE, open_ticket_counts, pick_assignee
 from app.services.categories import check_names
 from app.services.device import device_rows
-from app.services.user_import import build_export, build_template, import_employees
+from app.services.user_import import build_export, build_support_export, build_template, import_employees
+
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 router = APIRouter(prefix="/api/admin", tags=["Admin - Users"], dependencies=[Depends(require_admin)])
 
@@ -52,6 +54,24 @@ def list_users(
         like = f"%{q}%"
         stmt = stmt.where(or_(User.name.ilike(like), User.username.ilike(like), User.email.ilike(like), User.department.ilike(like)))
     return db.scalars(stmt.limit(limit).offset(offset)).unique().all()
+
+
+@router.get("/users/import-template")
+def download_import_template():
+    """A blank .xlsx (with example rows and a Read me sheet) to fill in and re-upload."""
+    return Response(
+        content=build_template(), media_type=XLSX_TYPE,
+        headers={"Content-Disposition": 'attachment; filename="employee-import-template.xlsx"'},
+    )
+
+
+@router.get("/users/export")
+def export_users(db: Session = Depends(get_db)):
+    """Everyone's details as a .xlsx - name, username, email, department, role, status, hall manager, registered."""
+    return Response(
+        content=build_export(db), media_type=XLSX_TYPE,
+        headers={"Content-Disposition": 'attachment; filename="users-export.xlsx"'},
+    )
 
 
 @router.get("/users/{user_id}", response_model=UserOut)
@@ -307,18 +327,6 @@ def create_user(data: UserCreate, bg: BackgroundTasks, db: Session = Depends(get
 
 
 # ------------------------------------------------------------ bulk import / export
-XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
-
-@router.get("/users/import-template")
-def download_import_template():
-    """A blank .xlsx (with example rows and a Read me sheet) to fill in and re-upload."""
-    return Response(
-        content=build_template(), media_type=XLSX_TYPE,
-        headers={"Content-Disposition": 'attachment; filename="employee-import-template.xlsx"'},
-    )
-
-
 @router.post("/users/import")
 def import_users(
     file: UploadFile = File(..., description=".xlsx (the template) or .csv with the same columns"),
@@ -332,15 +340,6 @@ def import_users(
     result = import_employees(db, file, admin.name)
     audit.log(db, admin, "accounts_imported", f"{result['created']} created, {len(result['failed'])} failed")
     return result
-
-
-@router.get("/users/export")
-def export_users(db: Session = Depends(get_db)):
-    """Everyone's details as a .xlsx - name, username, email, department, role, status, hall manager, registered."""
-    return Response(
-        content=build_export(db), media_type=XLSX_TYPE,
-        headers={"Content-Disposition": 'attachment; filename="users-export.xlsx"'},
-    )
 
 
 # ------------------------------------------------------------ support accounts
@@ -381,6 +380,37 @@ def list_support(db: Session = Depends(get_db)):
         )
         for m in members
     ]
+
+
+@router.get("/support/export")
+def export_support(db: Session = Depends(get_db)):
+    """Download all support members as a styled .xlsx file."""
+    members = db.scalars(
+        select(User).where(SUPPORT_CAPABLE, User.account_status != "rejected").order_by(User.name)
+    ).unique().all()
+    counts = open_ticket_counts(db, [m.id for m in members])
+
+    class _Row:
+        pass
+
+    rows = []
+    for m in members:
+        r = _Row()
+        r.name = m.name
+        r.username = m.username or ""
+        r.email = m.email
+        r.department = m.department or ""
+        r.sub_types = m.sub_types or []
+        r.availability = m.availability
+        r.can_post_notices = bool(m.can_post_notices)
+        r.open_tickets = counts.get(m.id, 0)
+        rows.append(r)
+
+    return Response(
+        content=build_support_export(rows),
+        media_type=XLSX_TYPE,
+        headers={"Content-Disposition": 'attachment; filename="support-team-export.xlsx"'},
+    )
 
 
 @router.patch("/support/{user_id}", response_model=UserOut)

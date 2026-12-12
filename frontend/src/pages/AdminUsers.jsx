@@ -19,10 +19,9 @@ function downloadBlob(blob, filename) {
 }
 
 const SECTIONS = {
-  create: ['Create user', 'Only an admin can create accounts. The person signs in with the username and password you set'],
-  pending: ['Pending approvals', 'New sign-ups waiting for your approval'],
-  support: ['Support User', 'Create support accounts, set their categories and availability'],
-  all: ['All users', 'Everyone with an account: edit details, change roles, appoint hall managers'],
+  create: ['Create User', 'Only an admin can create accounts. The person signs in with the username and password you set'],
+  support: ['Support Team', 'Manage support accounts, assign categories and set their availability'],
+  all: ['All Users', 'Everyone with an account — edit profiles, change roles, appoint hall managers'],
 };
 
 const makeUsername = (name) =>
@@ -37,9 +36,7 @@ const makePassword = () => {
 
 const subLabel = (s) => s;
 
-// "approved" is the internal/API name for a live account; shown to the admin as "Active" everywhere,
-// so the All Users screen reads Active/Deactivated rather than exposing the sign-up-workflow wording.
-const ACCOUNT_STATUS_LABEL = { approved: 'Active', pending: 'Pending', rejected: 'Rejected', deactivated: 'Deactivated' };
+const ACCOUNT_STATUS_LABEL = { approved: 'Active', deactivated: 'Deactivated' };
 
 const isITSupport = (u) => u?.role === 'support' && u?.department?.trim().toLowerCase() === 'it';
 // A plain support user, or a Department-Support-HOD (HOD who also does support work for their department).
@@ -49,9 +46,8 @@ export default function AdminUsers() {
   const { user } = useAuth();
   const itSupp = isITSupport(user);
 
-  // the section comes from the left menu: Users > Pending approvals / Profile changes / Support team / All users
   const [params] = useSearchParams();
-  const tab = SECTIONS[params.get('tab')] ? params.get('tab') : 'pending';
+  const tab = SECTIONS[params.get('tab')] ? params.get('tab') : 'create';
   const [msg, setMsg] = useState({ error: '', ok: '' });
   const notify = (ok, error = '') => setMsg({ ok, error });
 
@@ -60,7 +56,7 @@ export default function AdminUsers() {
       <div>
         <div className="page-head">
           <div>
-            <h1>User Management</h1>
+            <h1>People Directory</h1>
             <span className="muted">Search users and reset passwords</span>
           </div>
         </div>
@@ -82,7 +78,6 @@ export default function AdminUsers() {
       <ErrorBox error={msg.error} />
       <Success message={msg.ok} />
       {tab === 'create' && <CreateUser notify={notify} />}
-      {tab === 'pending' && <UserList key="p" initialStatus="pending" lockStatus notify={notify} />}
       {tab === 'support' && <SupportTeam notify={notify} />}
       {tab === 'all' && <UserList key="a" notify={notify} allowExport />}
     </div>
@@ -366,7 +361,7 @@ function CreateUser({ notify }) {
 }
 
 /* ------------------------------------------------------------ user list + approvals */
-function UserList({ initialStatus = '', lockStatus = false, notify, allowExport = false, itSupportMode = false }) {
+function UserList({ initialStatus = '', notify, allowExport = false, itSupportMode = false }) {
   const [status, setStatus] = useState(initialStatus);
   const [role, setRole] = useState('');
   const [dept, setDept] = useState('');
@@ -431,52 +426,48 @@ function UserList({ initialStatus = '', lockStatus = false, notify, allowExport 
 
   return (
     <div className="card">
-      {allowExport && (
-        <div className="card-head">
-          <span className="muted small">Search or filter the list below, then export it.</span>
-          <button type="button" className="secondary sm" onClick={exportUsers}>
-            Export
-          </button>
-        </div>
-      )}
       <FilterBar>
         <div style={{ maxWidth: 260 }}>
           <label>Search</label>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, username, email, department" />
         </div>
         <div>
-            <label>Department</label>
-            <Select value={dept} onChange={(e) => setDept(e.target.value)}>
-              <option value="">All departments</option>
-              {depts.map((d) => (
-                <option key={d.id} value={d.name}>{d.name}{d.is_active ? '' : ' (disabled)'}</option>
-              ))}
-            </Select>
-          </div>
-        {!lockStatus && (
-          <div>
-            <label>Status</label>
-            <Select value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">All</option>
-              <option value="approved">Active</option>
-              <option value="deactivated">Deactivated</option>
-            </Select>
-          </div>
-        )}
-        {!lockStatus && (
-          <div>
-            <label>Role</label>
-            <Select value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="">All</option>
-              <option value="user">User</option>
-              <option value="support">Support</option>
-              <option value="hod">HOD</option>
-              {!itSupportMode && <option value="admin">Admin</option>}
-            </Select>
+          <label>Department</label>
+          <Select value={dept} onChange={(e) => setDept(e.target.value)}>
+            <option value="">All departments</option>
+            {depts.map((d) => (
+              <option key={d.id} value={d.name}>{d.name}{d.is_active ? '' : ' (disabled)'}</option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <label>Status</label>
+          <Select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All</option>
+            <option value="approved">Active</option>
+            <option value="deactivated">Deactivated</option>
+          </Select>
+        </div>
+        <div>
+          <label>Role</label>
+          <Select value={role} onChange={(e) => setRole(e.target.value)}>
+            <option value="">All</option>
+            <option value="user">User</option>
+            <option value="support">Support</option>
+            <option value="hod">HOD</option>
+            {!itSupportMode && <option value="admin">Admin</option>}
+          </Select>
+        </div>
+        {allowExport && (
+          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', marginLeft: 'auto', marginRight: 0, flex: '0 0 auto', minWidth: 0, maxWidth: 'none' }}>
+            <label style={{ visibility: 'hidden', fontSize: 12, marginBottom: 4 }}>_</label>
+            <button type="button" className="secondary" onClick={exportUsers}
+              style={{ height: 36, padding: '0 16px', whiteSpace: 'nowrap', width: 'fit-content' }}>
+              Export
+            </button>
           </div>
         )}
       </FilterBar>
-      {lockStatus && <div className="muted small" style={{ marginBottom: 10 }}>Sign-ups you do not approve or reject are approved automatically after 2 days.</div>}
       <ErrorBox error={error} />
       {editFor && (
         <EditModal
@@ -521,7 +512,7 @@ function UserList({ initialStatus = '', lockStatus = false, notify, allowExport 
       {loading && !data ? (
         <Loading />
       ) : data && data.length === 0 ? (
-        <div className="empty">{lockStatus ? 'No pending sign-ups. 🎉' : 'No users found.'}</div>
+        <div className="empty">No users found.</div>
       ) : (
         data && (
           <>
@@ -585,11 +576,9 @@ function UserList({ initialStatus = '', lockStatus = false, notify, allowExport 
                       ) : <span className="muted small">Full access</span>}
                     </td>
                     <td>
-                      <Badge kind={u.account_status === 'approved' ? 'bk-approved' : u.account_status === 'pending' ? 'bk-pending' : 'bk-cancelled'}>
+                      <Badge kind={u.account_status === 'approved' ? 'bk-approved' : 'bk-cancelled'}>
                         {ACCOUNT_STATUS_LABEL[u.account_status] || u.account_status}
                       </Badge>
-                      {u.auto_approve_at && <div className="muted small">Auto-approves {fmtDateTime(u.auto_approve_at)}</div>}
-                      {u.auto_approved && <div className="muted small">Approved automatically</div>}
                     </td>
                     <td className="small nowrap">{fmtDateTime(u.created_at)}</td>
                     <td className="actions-cell">
@@ -599,16 +588,9 @@ function UserList({ initialStatus = '', lockStatus = false, notify, allowExport 
                             { label: 'Reset password', onClick: () => setPwFor(u) },
                           ] : [
                             {
-                              label: u.account_status === 'deactivated' ? 'Reactivate' : 'Approve',
-                              hidden: u.account_status === 'approved',
-                              onClick: () =>
-                                u.account_status === 'deactivated'
-                                  ? act(u, 'approve', '{name} reactivated.')
-                                  : act(u, 'approve', '{name} approved. An email was sent.'),
-                            },
-                            {
-                              label: 'Reject', danger: true, hidden: u.account_status !== 'pending',
-                              onClick: () => act(u, 'reject', '{name} rejected. An email was sent.'),
+                              label: 'Reactivate',
+                              hidden: u.account_status !== 'deactivated',
+                              onClick: () => act(u, 'approve', '{name} reactivated.'),
                             },
                             { divider: true, hidden: u.account_status === 'approved' },
                             { label: 'Edit details', onClick: () => setEditFor(u) },
@@ -1138,6 +1120,31 @@ function SupportTeam({ notify }) {
   const { data, error, loading, reload } = useFetch(() => api('/api/admin/support'), []);
   const [editId, setEditId] = useState(null);
   const [edit, setEdit] = useState({ sub_types: [], availability: 'available', can_post_notices: false });
+  const [filterDept, setFilterDept] = useState('');
+  const [filterCat, setFilterCat] = useState('');
+  const [filterQ, setFilterQ] = useState('');
+  const depts = useFetch(() => api('/api/departments/manage'), []).data || [];
+  const { items: categories } = useCategories();
+
+  // category names that belong to the selected department (drives the Category dropdown options)
+  const deptCategoryNames = filterDept
+    ? categories.filter((c) => (c.department || '').trim().toLowerCase() === filterDept.trim().toLowerCase()).map((c) => c.name)
+    : categories.map((c) => c.name);
+
+  // reset category filter when department changes
+  const handleDeptChange = (e) => {
+    setFilterDept(e.target.value);
+    setFilterCat('');
+  };
+
+  const exportSupport = async () => {
+    try {
+      const blob = await api('/api/admin/support/export', { blob: true });
+      downloadBlob(blob, 'support-team-export.xlsx');
+    } catch (e) {
+      notify('', e.message);
+    }
+  };
 
   const startEdit = (m) => {
     setEditId(m.id);
@@ -1181,15 +1188,56 @@ function SupportTeam({ notify }) {
       )}
       <div className="card">
         <h2>Support User</h2>
+        <FilterBar>
+          <div>
+            <label>Search</label>
+            <input value={filterQ} onChange={(e) => setFilterQ(e.target.value)} placeholder="Name, username, email…" />
+          </div>
+          <div>
+            <label>Department</label>
+            <Select value={filterDept} onChange={handleDeptChange}>
+              <option value="">All departments</option>
+              {depts.map((d) => (
+                <option key={d.id} value={d.name}>{d.name}{d.is_active ? '' : ' (disabled)'}</option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label>Category</label>
+            <Select value={filterCat} onChange={(e) => setFilterCat(e.target.value)}>
+              <option value="">All categories</option>
+              {deptCategoryNames.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </Select>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', marginLeft: 'auto', marginRight: 0, flex: '0 0 auto', minWidth: 0, maxWidth: 'none' }}>
+            <label style={{ visibility: 'hidden', fontSize: 12, marginBottom: 4 }}>_</label>
+            <button type="button" className="secondary" onClick={exportSupport}
+              style={{ height: 36, padding: '0 16px', whiteSpace: 'nowrap', width: 'fit-content' }}>
+              Export
+            </button>
+          </div>
+        </FilterBar>
         <ErrorBox error={error} />
         {loading && !data ? (
           <Loading />
         ) : data && data.length === 0 ? (
           <div className="empty">No support members yet.</div>
         ) : (
-          data && (
+          data && (() => {
+            const q = filterQ.trim().toLowerCase();
+            const filtered = data.filter((m) =>
+              (!filterDept || m.department === filterDept) &&
+              (!filterCat || m.sub_types.includes(filterCat)) &&
+              (!q || m.name?.toLowerCase().includes(q) || m.username?.toLowerCase().includes(q) || m.email?.toLowerCase().includes(q))
+            );
+            return (
             <div className="table-wrap tt-scroll">
-              <table>
+              {filtered.length === 0 && (
+                <div className="empty">No support members match the selected filters.</div>
+              )}
+              {filtered.length > 0 && <table>
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -1202,7 +1250,7 @@ function SupportTeam({ notify }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.map((m) =>
+                  {filtered.map((m) =>
                     editId === m.id ? (
                       <tr key={m.id}>
                         <td>
@@ -1272,9 +1320,10 @@ function SupportTeam({ notify }) {
                     )
                   )}
                 </tbody>
-              </table>
+              </table>}
             </div>
-          )
+            );
+          })()
         )}
       </div>
     </div>

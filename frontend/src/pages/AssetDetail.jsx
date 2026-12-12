@@ -146,6 +146,20 @@ export default function AssetDetail() {
   const [busy, setBusy] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
 
+  // Warranty reminder
+  const [reminderDays, setReminderDays] = useState('');
+  const [reminderEmails, setReminderEmails] = useState('');
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const saveReminder = async () => {
+    setReminderBusy(true);
+    try {
+      await api(`/api/assets/${id}/warranty-reminder`, { method: 'PATCH', json: { reminder_days: reminderDays || null, reminder_emails: reminderEmails || null } });
+      await reload();
+      setMsg({ error: '', ok: 'Warranty reminder saved.' });
+    } catch (err) { setMsg({ error: err.message, ok: '' }); }
+    finally { setReminderBusy(false); }
+  };
+
   // Repair & Maintenance
   const REPAIR_EMPTY = { repair_type: 'repair', date: '', description: '', done_by: '', cost: '', status: 'completed', next_due: '', notes: '' };
   const [showRepairForm, setShowRepairForm] = useState(false);
@@ -165,7 +179,7 @@ export default function AssetDetail() {
   if (!a) return null;
 
   const isAssignedUser = a?.assigned_to?.id === user?.id;
-  const canLogRepair = isManager || isAssignedUser;
+  const canLogRepair = isManager || isAssignedUser || !!user?.can_create_assets;
 
   const run = async (fn, okText) => {
     setBusy(true);
@@ -400,7 +414,67 @@ export default function AssetDetail() {
             <dd>{a.warranty_start ? fmtDay(a.warranty_start) : <span className="muted">Not recorded</span>}</dd>
             <dt>Warranty end</dt>
             <dd>{a.warranty_end ? fmtDay(a.warranty_end) : <span className="muted">Not recorded</span>}</dd>
+            {a.warranty_reminder_days && (
+              <>
+                <dt>Warranty reminders</dt>
+                <dd>{a.warranty_reminder_days} days before expiry</dd>
+              </>
+            )}
+            {a.warranty_reminder_emails && (
+              <>
+                <dt>Reminder emails</dt>
+                <dd>{a.warranty_reminder_emails}</dd>
+              </>
+            )}
           </dl>
+          {isManager && a.warranty_end && (
+            <div style={{ marginTop: 14, padding: '12px 14px', background: 'var(--bg)', borderRadius: 8, border: '1px solid var(--border)' }}>
+              <div style={{ fontWeight: 600, marginBottom: 10 }}>⏰ Warranty Expiry Reminder</div>
+              <div className="grid2" style={{ gap: 12, marginBottom: 10 }}>
+                <div className="field" style={{ margin: 0 }}>
+                  <label>Reminder days before expiry</label>
+                  <input
+                    value={reminderDays}
+                    onChange={(e) => setReminderDays(e.target.value)}
+                    placeholder={a.warranty_reminder_days || 'e.g. 60,30,15,7'}
+                    maxLength={100}
+                  />
+                  <small className="muted">Comma-separated. Only applies when an expiry date is set.</small>
+                </div>
+                <div className="field" style={{ margin: 0 }}>
+                  <label>Reminder email addresses</label>
+                  <input
+                    value={reminderEmails}
+                    onChange={(e) => setReminderEmails(e.target.value)}
+                    placeholder={a.warranty_reminder_emails || 'it@example.com, manager@example.com'}
+                    maxLength={500}
+                  />
+                  <small className="muted">Extra recipients. Admins are always notified.</small>
+                </div>
+              </div>
+              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                <button type="button" className="sm" disabled={reminderBusy} onClick={saveReminder}>
+                  {reminderBusy ? 'Saving…' : 'Save'}
+                </button>
+                {(a.warranty_reminder_days || a.warranty_reminder_emails) && (
+                  <button type="button" className="secondary sm" disabled={reminderBusy}
+                    onClick={async () => {
+                      setReminderBusy(true);
+                      try {
+                        await api(`/api/assets/${id}/warranty-reminder`, { method: 'PATCH', json: { reminder_days: null, reminder_emails: null } });
+                        setReminderDays('');
+                        setReminderEmails('');
+                        await reload();
+                        setMsg({ error: '', ok: 'Warranty reminder cleared.' });
+                      } catch (err) { setMsg({ error: err.message, ok: '' }); }
+                      finally { setReminderBusy(false); }
+                    }}>
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -712,7 +786,7 @@ export default function AssetDetail() {
                           <button type="button" className="danger sm" onClick={() => deleteRepair(r.id)}>Delete</button>
                         </div>
                       )}
-                      {!isManager && isAssignedUser && r.created_by_id === user?.id && (
+                      {!isManager && r.created_by_id === user?.id && (
                         <div className="row" style={{ gap: 6, alignSelf: 'flex-start' }}>
                           <button type="button" className="secondary sm" onClick={() => openEditRepair(r)}>Edit</button>
                         </div>

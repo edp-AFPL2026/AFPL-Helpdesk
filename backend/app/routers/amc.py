@@ -306,7 +306,7 @@ def create_contract_with_attachment(
     vendor_id: int = Form(...),
     asset_ids: str = Form(""),
     contract_no: str | None = Form(None),
-    sap_code: str = Form(...),
+    sap_code: str | None = Form(None),
     contract_type: str | None = Form(None),
     start_date: date = Form(...),
     end_date: date = Form(...),
@@ -327,8 +327,7 @@ def create_contract_with_attachment(
         raise HTTPException(404, "Vendor not found")
     if end_date <= start_date:
         raise HTTPException(400, "End date must be after the start date")
-    if not sap_code.strip():
-        raise HTTPException(400, "SAP code is required")
+    sap_code = sap_code.strip() if sap_code else None
     try:
         ids = [int(value.strip()) for value in asset_ids.split(",") if value.strip()]
     except ValueError:
@@ -337,7 +336,7 @@ def create_contract_with_attachment(
     _check_amc_category(user, assets)
     c = AMCContract(
         vendor_id=vendor_id, title=f"{vendor.name} AMC", contract_no=contract_no or None,
-        sap_code=sap_code.strip(), contract_type=contract_type or None,
+        sap_code=sap_code, contract_type=contract_type or None,
         start_date=start_date, end_date=end_date, renewal_date=renewal_date, annual_cost=annual_cost,
         payment_terms=payment_terms or None,
         visits_included=visits_included, reminder_days=reminder_days or None,

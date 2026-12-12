@@ -191,6 +191,44 @@ def department_overdue_timeline(
     return _overdue_timeline(db, conds, granularity, date_from, date_to)
 
 
+@router.get("/department-support", response_model=MyDashboard)
+def department_support_dashboard(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_hod),
+):
+    """
+    Stats for every ticket routed to the HOD's department's support team (by category),
+    regardless of which department raised it — mirrors the /tickets/department-support list.
+    """
+    if date_from and date_to and date_to < date_from:
+        raise HTTPException(400, "The end date cannot be before the start date")
+    dept = (user.department or "").strip().lower()
+    dept_categories = select(Category.name).where(func.lower(Category.department) == dept)
+    conds = [Ticket.is_archived.is_(False), Ticket.category.in_(dept_categories)]
+    if date_from:
+        conds.append(Ticket.created_at >= _start(date_from))
+    if date_to:
+        conds.append(Ticket.created_at <= _end(date_to))
+    return MyDashboard(counters=_counters(db, conds), by_category=_category_stats(db, conds, include_empty=False))
+
+
+@router.get("/department-support-overdue-timeline", response_model=list[OverduePoint])
+def department_support_overdue_timeline(
+    granularity: Granularity = Granularity.day,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_hod),
+):
+    """Overdue trend for the department's support team queue."""
+    dept = (user.department or "").strip().lower()
+    dept_categories = select(Category.name).where(func.lower(Category.department) == dept)
+    conds = [Ticket.is_archived.is_(False), Ticket.category.in_(dept_categories)]
+    return _overdue_timeline(db, conds, granularity, date_from, date_to)
+
+
 @router.get("/department-people", response_model=DepartmentPeople)
 def department_people(db: Session = Depends(get_db), user: User = Depends(require_hod)):
     """For the 'Tickets by person' panel on a HOD's own dashboard: the support team that handles this

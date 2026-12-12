@@ -264,7 +264,7 @@ export default function MyAssets() {
                 const linked = contracts.filter((c) => (c.assets || []).some((ca) => ca.id === a.id));
                 return <tr key={a.id} onClick={() => openAsset(a, 'details')} style={{ cursor: 'pointer' }}>
                   <td><b>{a.tag}</b></td>
-                  <td>{a.type}{a.brand ? ` · ${a.brand}` : ''}{a.model ? ` ${a.model}` : ''}</td>
+                  <td><span>{a.type}{a.brand ? ` · ${a.brand}` : ''}{a.model ? ` ${a.model}` : ''}</span></td>
                   <td className="hide-tablet">{a.serial_number || '-'}</td>
                   <td className="hide-tablet">{a.sap_product_code || '-'}</td>
                   <td className="hide-tablet">{fmtDay(a.assigned_date)}</td>

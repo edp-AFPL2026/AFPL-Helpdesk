@@ -743,6 +743,65 @@ class CategoryOut(BaseModel):
     support_count: int = 0  # support members handling it (admin view only)
 
 
+ASSET_SPEC_KINDS = (
+    "os", "processor", "ram_type", "storage", "graphics",
+    "motherboard", "panel_type",
+)
+
+
+ASSET_BRAND_CATEGORIES = ("it", "non_it", "all")
+
+
+class AssetBrandOptionIn(BaseModel):
+    asset_category: str
+    value: str = Field(min_length=1, max_length=120)
+
+    @field_validator("asset_category")
+    @classmethod
+    def _validate_cat(cls, v: str) -> str:
+        if v not in ASSET_BRAND_CATEGORIES:
+            raise ValueError(f"asset_category must be one of {', '.join(ASSET_BRAND_CATEGORIES)}")
+        return v
+
+
+class AssetBrandOptionUpdate(BaseModel):
+    value: str | None = Field(default=None, min_length=1, max_length=120)
+    is_active: bool | None = None
+
+
+class AssetBrandOptionOut(BaseModel):
+    id: int
+    asset_category: str
+    value: str
+    is_active: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AssetSpecOptionIn(BaseModel):
+    kind: str
+    value: str = Field(min_length=1, max_length=120)
+
+    @field_validator("kind")
+    @classmethod
+    def _valid_kind(cls, v: str) -> str:
+        if v not in ASSET_SPEC_KINDS:
+            raise ValueError(f"kind must be one of {', '.join(ASSET_SPEC_KINDS)}")
+        return v
+
+
+class AssetSpecOptionUpdate(BaseModel):
+    value: str | None = Field(default=None, min_length=1, max_length=120)
+    is_active: bool | None = None
+
+
+class AssetSpecOptionOut(BaseModel):
+    id: int
+    kind: str
+    value: str
+    is_active: bool
+
+
 class ApprovalAction(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
@@ -872,6 +931,8 @@ class AssetIn(BaseModel):
     vendor_id: int | None = None
     warranty_start: date | None = None
     warranty_end: date | None = None
+    warranty_reminder_days: str | None = Field(default=None, max_length=100)
+    warranty_reminder_emails: str | None = Field(default=None, max_length=500)
     status: AssetStatus = AssetStatus.in_store
     assigned_to_id: int | None = None
     department: str | None = Field(default=None, max_length=120)
@@ -887,6 +948,32 @@ class AssetIn(BaseModel):
         if not v.strip():
             raise ValueError("SAP product code is required")
         return v.strip()
+
+
+class WarrantyReminderUpdate(BaseModel):
+    """PATCH /assets/{id}/warranty-reminder — set the reminder schedule for a single asset."""
+    reminder_days: str | None = Field(default=None, max_length=100,
+        description="Comma-separated days before warranty_end, e.g. '60,30,7'. Null/empty to disable.")
+    reminder_emails: str | None = Field(default=None, max_length=500,
+        description="Comma-separated extra email addresses. Null/empty to clear.")
+
+    @field_validator("reminder_days")
+    @classmethod
+    def _validate_days(cls, v: str | None) -> str | None:
+        if not v:
+            return None
+        parts = [p.strip() for p in v.split(",") if p.strip()]
+        for p in parts:
+            if not p.lstrip("-").isdigit():
+                raise ValueError(f"'{p}' is not a valid integer")
+        return ",".join(parts)
+
+    @field_validator("reminder_emails")
+    @classmethod
+    def _validate_emails(cls, v: str | None) -> str | None:
+        if not v:
+            return None
+        return ",".join(e.strip() for e in v.split(",") if e.strip())
 
 
 class AssetUpdate(BaseModel):
@@ -1017,6 +1104,9 @@ class AssetOut(BaseModel):
     is_archived: bool
     created_at: datetime
     amc_contracts: list[AMCContractBrief] = []
+    warranty_reminder_days: str | None = None
+    warranty_reminder_emails: str | None = None
+    warranty_reminder_sent_days: str | None = None
 
 
 class MyAssetAmcOut(BaseModel):
@@ -1127,7 +1217,7 @@ class AMCContractIn(BaseModel):
     vendor_id: int
     title: str | None = Field(default=None, min_length=2, max_length=160)
     contract_no: str | None = Field(default=None, max_length=80)
-    sap_code: str = Field(min_length=1, max_length=60)
+    sap_code: str | None = Field(default=None, max_length=60)
     asset_ids: list[int] = []  # which assets this contract covers
     contract_type: str | None = Field(default=None, max_length=60)
     start_date: date

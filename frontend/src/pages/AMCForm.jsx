@@ -100,10 +100,14 @@ function AssetPicker({ assets, selected, onToggle, onClearAll, includeMinor, onT
   const poolByGroup = activeGroup
     ? assets.filter((a) => (a.asset_group || '') === activeGroup)
     : assets;
-  const shownAssets = qLow
+  const WARRANTY_PRIORITY = { expired: 0, none: 1, expiring: 2, active: 3 };
+  const sortByWarranty = (arr) => [...arr].sort((a, b) =>
+    (WARRANTY_PRIORITY[warrantyStatus(a.warranty_end)] ?? 4) - (WARRANTY_PRIORITY[warrantyStatus(b.warranty_end)] ?? 4)
+  );
+  const shownAssets = sortByWarranty(qLow
     ? poolByGroup.filter((a) =>
         `${a.tag} ${a.type} ${a.brand || ''} ${a.model || ''} ${a.sap_product_code || ''} ${a.department || ''}`.toLowerCase().includes(qLow))
-    : poolByGroup;
+    : poolByGroup);
 
   // Smart advisory: in-warranty selected assets
   const inWarrantySelected = selected.map(byId).filter(Boolean).filter((a) => warrantyStatus(a.warranty_end) === 'active');
@@ -162,27 +166,53 @@ function AssetPicker({ assets, selected, onToggle, onClearAll, includeMinor, onT
         })}
       </div>
 
-      {/* Selected chips */}
+      {/* Selected assets summary table */}
       {selected.length > 0 && (
-        <div className="chips" style={{ marginBottom: 8 }}>
+        <div style={{ marginBottom: 8, border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 12px', background: 'rgba(58,96,156,.06)', borderBottom: '1px solid var(--border)' }}>
+            <span style={{ fontSize: '.78rem', fontWeight: 700, color: 'var(--primary, #3a609c)', textTransform: 'uppercase', letterSpacing: '.04em' }}>
+              {selected.length} asset{selected.length !== 1 ? 's' : ''} selected
+            </span>
+            <button type="button" onClick={onClearAll}
+              style={{ fontSize: '.75rem', border: 'none', background: 'none', color: '#c62828', cursor: 'pointer', padding: 0, fontWeight: 600 }}>
+              Clear all
+            </button>
+          </div>
           {selected.map((id) => {
             const a = byId(id);
             const ws = a ? warrantyStatus(a.warranty_end) : null;
+            const wm = ws ? WARRANTY_META[ws] : null;
+            const brandModel = a ? [a.brand, a.model].filter(Boolean).join(' ') : '';
             return (
-              <span key={id} className="chip" style={{ gap: 4 }}>
-                {ws && <span style={{ fontSize: '.55rem', color: WARRANTY_META[ws].color }}>●</span>}
-                {a ? `${a.tag} · ${a.type}` : `#${id}`}
-                <button type="button" onClick={() => onToggle(id)} aria-label="Remove"
-                  style={{ marginLeft: 4, border: 'none', background: 'none', cursor: 'pointer', color: 'inherit', fontWeight: 700, lineHeight: 1 }}>
-                  ×
+              <div
+                key={id}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--border)', transition: 'background .15s' }}
+              >
+                {wm && <span style={{ fontSize: '.6rem', color: wm.color, flexShrink: 0 }}>●</span>}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontWeight: 700, fontSize: '.9rem' }}>{a ? a.tag : `#${id}`}</span>
+                    <span style={{ fontSize: '.85rem', color: 'var(--muted)' }}>{a?.type}</span>
+                    {wm && <span style={{ fontSize: '.72rem', fontWeight: 600, color: wm.color }}>{ws === 'expired' ? 'Out of warranty' : ws === 'expiring' ? 'Expiring soon' : ws === 'active' ? 'In warranty' : ''}</span>}
+                  </div>
+                  <div style={{ fontSize: '.8rem', color: 'var(--muted)', marginTop: 3, display: 'flex', flexWrap: 'wrap', gap: '2px 12px' }}>
+                    {brandModel && <span><strong style={{ fontWeight: 600, color: 'var(--text)' }}>Model:</strong> {brandModel}</span>}
+                    {a?.department && <span><strong style={{ fontWeight: 600, color: 'var(--text)' }}>Dept:</strong> {a.department}</span>}
+                    {a?.sap_product_code && <span><strong style={{ fontWeight: 600, color: 'var(--text)' }}>SAP:</strong> {a.sap_product_code}</span>}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onToggle(id)}
+                  style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#c62828', fontSize: '.72rem', fontWeight: 600, flexShrink: 0, padding: '4px 6px', borderRadius: 4 }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(198,40,40,.1)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                >
+                  Remove
                 </button>
-              </span>
+              </div>
             );
           })}
-          <button type="button" onClick={onClearAll}
-            style={{ fontSize: '.75rem', border: 'none', background: 'none', color: 'var(--muted)', cursor: 'pointer', padding: '2px 6px', textDecoration: 'underline' }}>
-            Clear all
-          </button>
         </div>
       )}
 
@@ -304,12 +334,11 @@ function AssetPicker({ assets, selected, onToggle, onClearAll, includeMinor, onT
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             <span style={{ fontWeight: 600 }}>{a.tag}</span>
-                            <span style={{ color: 'var(--text, #1f2933)', fontSize: '.88rem' }}>{a.type}{a.brand ? ` · ${a.brand}${a.model ? ' ' + a.model : ''}` : ''}</span>
-                            {a.department && <span className="muted small">{a.department}</span>}
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                            <span style={{ color: 'var(--text, #1f2933)', fontSize: '.88rem' }}>{a.type}</span>
                             <WarrantyBadge warranty_end={a.warranty_end} />
-                            {a.sap_product_code && <span className="muted small">SAP: {a.sap_product_code}</span>}
+                          </div>
+                          <div style={{ fontSize: '.8rem', color: 'var(--muted)', marginTop: 2 }}>
+                            {[a.brand && a.model ? `${a.brand} ${a.model}` : a.brand, a.department, a.sap_product_code ? `SAP: ${a.sap_product_code}` : null].filter(Boolean).join(' · ')}
                           </div>
                         </div>
                         {ws === 'expired' && !isSelected && (
@@ -422,7 +451,7 @@ export default function AMCForm() {
           method: 'PATCH',
           json: {
             vendor_id: Number(f.vendor_id),
-            contract_no: f.contract_no || null, sap_code: f.sap_code.trim(), contract_type: f.contract_type || null, asset_ids: assetIds,
+            contract_no: f.contract_no || null, sap_code: f.sap_code.trim() || null, contract_type: f.contract_type || null, asset_ids: assetIds,
             start_date: f.start_date, end_date: f.end_date, renewal_date: f.renewal_date || null,
             annual_cost: f.annual_cost === '' ? null : Number(f.annual_cost), payment_terms: f.payment_terms || null,
             visits_included: f.visits_included === '' ? null : Number(f.visits_included),
@@ -434,7 +463,7 @@ export default function AMCForm() {
         form.append('vendor_id', f.vendor_id);
         form.append('asset_ids', assetIds.join(','));
         form.append('contract_no', f.contract_no || '');
-        form.append('sap_code', f.sap_code.trim());
+        if (f.sap_code.trim()) form.append('sap_code', f.sap_code.trim());
         form.append('contract_type', f.contract_type || '');
         form.append('start_date', f.start_date);
         form.append('end_date', f.end_date);
@@ -521,14 +550,26 @@ export default function AMCForm() {
               <input value={f.contract_no} onChange={set('contract_no')} placeholder="Vendor's own PO/contract number" />
             </div>
             <div className="field">
-              <label>SAP code *</label>
-              <input value={f.sap_code} onChange={set('sap_code')} placeholder="SAP reference for this contract" required />
+              <label>SAP code</label>
+              <input value={f.sap_code} onChange={set('sap_code')} placeholder="SAP reference for this contract (optional)" />
             </div>
             <div className="field">
               <label>Contract type</label>
               <ComboInput value={f.contract_type} onChange={(v) => setF({ ...f, contract_type: v })} options={CONTRACT_TYPE_OPTIONS} placeholder="Pick or type…" />
             </div>
           </div>
+        </div>
+
+        <div className="card">
+          <h2>Coverage</h2>
+          <AssetPicker
+            assets={assets}
+            selected={assetIds}
+            onToggle={toggleAsset}
+            onClearAll={() => setAssetIds([])}
+            includeMinor={includeMinor}
+            onToggleMinor={() => setIncludeMinor((v) => !v)}
+          />
         </div>
 
         <div className="card">
@@ -578,18 +619,6 @@ export default function AMCForm() {
               <span className="muted small">Required - comma-separated, for multiple recipients</span>
             </div>
           </div>
-        </div>
-
-        <div className="card">
-          <h2>Coverage</h2>
-          <AssetPicker
-            assets={assets}
-            selected={assetIds}
-            onToggle={toggleAsset}
-            onClearAll={() => setAssetIds([])}
-            includeMinor={includeMinor}
-            onToggleMinor={() => setIncludeMinor((v) => !v)}
-          />
         </div>
 
         <div className="card">

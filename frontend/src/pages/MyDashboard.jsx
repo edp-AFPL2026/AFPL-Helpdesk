@@ -220,8 +220,7 @@ function AssetsAmcPanel({ icon, heading, subtitle, assets, amcRows, assetDetailB
                   <tr key={a.id} onClick={() => navigate(`${assetDetailBase}/${a.id}`)} style={{ cursor: 'pointer' }}>
                     <td><span className="row-link">{a.tag}</span></td>
                     <td>
-                      <b>{a.type}</b>
-                      {a.brand ? ` · ${a.brand}${a.model ? ' ' + a.model : ''}` : ''}
+                      <span><b>{a.type}</b>{a.brand ? ` · ${a.brand}${a.model ? ' ' + a.model : ''}` : ''}</span>
                     </td>
                     <td className="hide-tablet">{a.sap_product_code || '-'}</td>
                     <td className="hide-tablet hide-phone">{a.location || '-'}</td>
@@ -403,6 +402,7 @@ export default function MyDashboard({
   empty = 'No complaints raised in this period.',
   showRequester = false,
   showAssignee = true,
+  embedded = false,
 }) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -459,23 +459,28 @@ export default function MyDashboard({
       : 'Custom period';
 
   return (
-    <div className="dash2">
-      <div className="page-head">
-        <div>
-          <h1>{title}</h1>
-          <span className="muted">{subtitle}</span>
-        </div>
-        <Link to="/tickets/new" className="btn">
-          + Raise a ticket
-        </Link>
-      </div>
-
-      <DashboardHero
-        name={user?.name}
-        line={isHod ? "Here's how your department's tickets and assets are doing." : "Here's a quick look at your tickets and assets — raise a ticket any time, we're on it."}
-      />
-
-      <NoticeBanner />
+    <div className={embedded ? '' : 'dash2'}>
+      {!embedded && (
+        <>
+          <div className="page-head">
+            <div>
+              <h1>{title}</h1>
+              <span className="muted">{subtitle}</span>
+            </div>
+            <Link to="/tickets/new" className="btn">
+              + Raise a ticket
+            </Link>
+          </div>
+          <DashboardHero
+            name={user?.name}
+            line={isHod ? "Here's how your department's tickets and assets are doing." : "Here's a quick look at your tickets and assets — raise a ticket any time, we're on it."}
+          />
+          <NoticeBanner />
+        </>
+      )}
+      {embedded && (
+        <p className="muted" style={{ marginBottom: 16, fontSize: '.9rem' }}>{subtitle}</p>
+      )}
 
       <div className="pill-tabs">
         <button type="button" className={tab === 'tickets' ? 'active' : ''} onClick={() => setTab('tickets')}>🎫 Tickets</button>

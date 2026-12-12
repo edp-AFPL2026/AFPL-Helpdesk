@@ -5,15 +5,29 @@ Columns mirror the Add License form. Vendor, seat assignments and key pool are n
 template — link a vendor from Vendors, and assign seats from the license's detail page.
 """
 import io
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timezone
 
 from fastapi import UploadFile
 from openpyxl import Workbook
-from sqlalchemy.orm import Session
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from sqlalchemy import select
+from sqlalchemy.orm import Session, noload, selectinload
 
 from app.brand import license_code
 from app.models import License, LicenseHistory, User
 from app.services.import_common import cell, read_rows, split_body
+
+# Strip XML-illegal characters (U+0000-U+0008, U+000B, U+000C, U+000E-U+001F)
+_XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _xs(v: str | None) -> str:
+    """Return v as a clean string safe to write into an xlsx cell."""
+    if not v:
+        return ""
+    return _XML_ILLEGAL.sub("", str(v))
 
 TEMPLATE_HEADERS = [
     "Name", "Publisher", "Type", "Scope", "Version",
@@ -57,6 +71,140 @@ def build_template() -> bytes:
     ]:
         notes.append(row)
     notes.column_dimensions["A"].width = 90
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def build_export(db: Session) -> bytes:
+    """A styled, readable .xlsx of every license pool."""
+    BLUE_DARK   = "1D4ED8"
+    BLUE_LIGHT  = "DBEAFE"
+    BLUE_PALE   = "EFF6FF"
+    GREEN_LIGHT = "D1FAE5"
+    AMBER_LIGHT = "FEF3C7"
+    RED_LIGHT   = "FEE2E2"
+    TEAL_LIGHT  = "CCFBF1"
+    BORDER_CLR  = "BFDBFE"
+
+    thin      = Side(style="thin", color=BORDER_CLR)
+    border    = Border(left=thin, right=thin, top=thin, bottom=thin)
+    hdr_font  = Font(bold=True, color="FFFFFF", size=11, name="Calibri")
+    hdr_fill  = PatternFill("solid", fgColor=BLUE_DARK)
+    hdr_align = Alignment(horizontal="center", vertical="center")
+    base_font = Font(size=10, name="Calibri")
+    bold_font = Font(bold=True, size=10, name="Calibri")
+    wrap_align   = Alignment(vertical="center", wrap_text=True)
+    centre_align = Alignment(horizontal="center", vertical="center")
+
+    STATUS_FILLS = {
+        "active":   PatternFill("solid", fgColor=GREEN_LIGHT),
+        "inactive": PatternFill("solid", fgColor=RED_LIGHT),
+        "expired":  PatternFill("solid", fgColor=RED_LIGHT),
+        "trial":    PatternFill("solid", fgColor=AMBER_LIGHT),
+    }
+
+    HEADERS = [
+        "#", "Code", "Name", "Publisher", "Type", "Scope", "Department",
+        "Total Seats", "Used Seats", "Free Seats",
+        "Purchase Date", "Expiry Date", "Status",
+        "Cost/Seat", "Total Cost", "Invoice No", "SAP Code", "Notes",
+    ]
+    COL_WIDTHS = [
+        5,  12, 28, 18, 14, 12, 16,
+        12, 12, 12,
+        14, 14, 12,
+        14, 14, 16, 14, 30,
+    ]
+    STATUS_COL = HEADERS.index("Status") + 1
+    FREE_COL   = HEADERS.index("Free Seats") + 1
+    EXPIRY_COL = HEADERS.index("Expiry Date") + 1
+
+    today = datetime.now(timezone.utc).date()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Licenses"
+
+    ws.row_dimensions[1].height = 22
+    for col, (h, w) in enumerate(zip(HEADERS, COL_WIDTHS), start=1):
+        hc = ws.cell(row=1, column=col, value=h)
+        hc.font = hdr_font
+        hc.fill = hdr_fill
+        hc.alignment = hdr_align
+        hc.border = border
+        ws.column_dimensions[get_column_letter(col)].width = w
+
+    ws.freeze_panes = "A2"
+
+    # Only load all_assignments; skip key_pool and history (not needed for export)
+    all_lics = db.scalars(
+        select(License)
+        .options(
+            selectinload(License.all_assignments),
+            noload(License.key_pool),
+            noload(License.history),
+        )
+        .order_by(License.name)
+    ).all()
+
+    for i, lic in enumerate(all_lics):
+        row = i + 2
+        ws.row_dimensions[row].height = 18
+        row_fill = PatternFill("solid", fgColor=BLUE_LIGHT if i % 2 == 0 else BLUE_PALE)
+
+        used  = lic.assigned_seats
+        free  = max(0, lic.total_seats - used)
+        is_expired = bool(lic.expiry_date and lic.expiry_date < today)
+        status     = "expired" if is_expired else (lic.status or "active")
+        expiry_str = lic.expiry_date.isoformat() if lic.expiry_date else "Perpetual"
+        days_left  = (lic.expiry_date - today).days if lic.expiry_date else None
+
+        values = [
+            i + 1,
+            license_code(lic.id),
+            _xs(lic.name),
+            _xs(lic.publisher),
+            _xs(lic.license_type).capitalize(),
+            _xs(lic.scope).replace("_", " ").capitalize(),
+            _xs(lic.department),
+            lic.total_seats,
+            used,
+            free,
+            lic.purchase_date.isoformat() if lic.purchase_date else "",
+            expiry_str,
+            status.capitalize(),
+            float(lic.cost_per_seat) if lic.cost_per_seat else "",
+            float(lic.total_cost) if lic.total_cost else "",
+            _xs(lic.invoice_no),
+            _xs(lic.sap_code),
+            _xs(lic.notes),
+        ]
+        for col, val in enumerate(values, start=1):
+            dc = ws.cell(row=row, column=col, value=val)
+            dc.border = border
+            if col == STATUS_COL:
+                dc.fill = STATUS_FILLS.get(status, row_fill)
+                dc.font = bold_font
+                dc.alignment = centre_align
+            elif col == FREE_COL:
+                dc.fill = PatternFill("solid", fgColor=TEAL_LIGHT) if free > 0 else row_fill
+                dc.font = bold_font if free > 0 else base_font
+                dc.alignment = centre_align
+            elif col == EXPIRY_COL and days_left is not None and days_left <= 30:
+                dc.fill = PatternFill("solid", fgColor=RED_LIGHT if days_left < 0 else AMBER_LIGHT)
+                dc.font = bold_font
+                dc.alignment = centre_align
+            elif col in (1, 8, 9, 10, 11, 12, 14, 15):
+                dc.fill = row_fill
+                dc.font = base_font
+                dc.alignment = centre_align
+            else:
+                dc.fill = row_fill
+                dc.font = base_font
+                dc.alignment = wrap_align
+
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(HEADERS))}1"
 
     buf = io.BytesIO()
     wb.save(buf)

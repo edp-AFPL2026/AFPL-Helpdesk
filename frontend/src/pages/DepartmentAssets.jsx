@@ -226,8 +226,7 @@ export default function DepartmentAssets() {
                     <tr key={a.id} onClick={() => navigate(`/department-assets/assets/${a.id}`)} style={{ cursor: 'pointer' }}>
                       <td><b>{a.tag}</b></td>
                       <td>
-                        <b>{a.type}</b>
-                        {a.brand ? ` · ${a.brand}${a.model ? ' ' + a.model : ''}` : ''}
+                        <span><b>{a.type}</b>{a.brand ? ` · ${a.brand}${a.model ? ' ' + a.model : ''}` : ''}</span>
                       </td>
                       <td className="hide-tablet">{a.serial_number || '-'}</td>
                       <td className="hide-tablet">{a.sap_product_code || '-'}</td>

@@ -11,6 +11,8 @@ from datetime import date, datetime, timezone
 
 from fastapi import UploadFile
 from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -35,24 +37,117 @@ EXPORT_HEADERS = [
 
 
 def build_export(db: Session) -> bytes:
-    """A readable .xlsx of every AMC contract - for reporting, not for re-importing."""
+    """A styled, readable .xlsx of every AMC contract."""
+    BLUE_DARK   = "1D4ED8"
+    BLUE_LIGHT  = "DBEAFE"
+    BLUE_PALE   = "EFF6FF"
+    GREEN_LIGHT = "D1FAE5"   # active
+    AMBER_LIGHT = "FEF3C7"   # expiring soon / upcoming
+    RED_LIGHT   = "FEE2E2"   # expired
+    TEAL_LIGHT  = "CCFBF1"   # renewed
+    BORDER_CLR  = "BFDBFE"
+
+    thin   = Side(style="thin", color=BORDER_CLR)
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    hdr_font  = Font(bold=True, color="FFFFFF", size=11, name="Calibri")
+    hdr_fill  = PatternFill("solid", fgColor=BLUE_DARK)
+    hdr_align = Alignment(horizontal="center", vertical="center")
+    base_font = Font(size=10, name="Calibri")
+    bold_font = Font(bold=True, size=10, name="Calibri")
+    wrap_align   = Alignment(vertical="center", wrap_text=True)
+    centre_align = Alignment(horizontal="center", vertical="center")
+
+    STATUS_FILLS = {
+        "active":   PatternFill("solid", fgColor=GREEN_LIGHT),
+        "renewed":  PatternFill("solid", fgColor=TEAL_LIGHT),
+        "upcoming": PatternFill("solid", fgColor=AMBER_LIGHT),
+        "expired":  PatternFill("solid", fgColor=RED_LIGHT),
+    }
+
+    HEADERS = [
+        "#", "Code", "Title", "Vendor", "Contract No", "SAP Code", "Covered Assets", "Type",
+        "Start Date", "End Date", "Renewal Date", "Annual Cost", "Payment Terms", "Visits",
+        "Reminder Days", "Reminder Emails", "Status", "Days to Expiry", "Notes", "Created",
+    ]
+    COL_WIDTHS = [
+        5,  12, 26, 22, 14, 14, 26, 16,
+        13, 13, 13, 13, 18, 10,
+        14, 30, 12, 14, 30, 20,
+    ]
+    STATUS_COL = HEADERS.index("Status") + 1
+
     today = datetime.now(timezone.utc).date()
     wb = Workbook()
     ws = wb.active
-    ws.title = "AMC"
-    ws.append(EXPORT_HEADERS)
-    for c in db.scalars(select(AMCContract).order_by(AMCContract.id)).unique().all():
-        ws.append([
-            amc_code(c.id), c.title, c.vendor.name if c.vendor else "", c.contract_no or "", c.sap_code or "",
-            ", ".join(asset_tag(a.id) for a in c.assets), c.contract_type or "",
-            c.start_date.isoformat(), c.end_date.isoformat(), c.renewal_date.isoformat() if c.renewal_date else "",
-            c.annual_cost or "", c.payment_terms or "", c.visits_included or "",
-            c.reminder_days or "", c.reminder_emails or "", c.status, (c.end_date - today).days,
-            c.notes or "", c.created_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M") if c.created_at else "",
-        ])
-    widths = [12, 24, 20, 14, 14, 24, 16, 12, 12, 12, 12, 16, 12, 14, 28, 12, 12, 28, 18]
-    for i, w in enumerate(widths, start=1):
-        ws.column_dimensions[chr(64 + i)].width = w
+    ws.title = "AMC Contracts"
+
+    ws.row_dimensions[1].height = 22
+    for col, (h, w) in enumerate(zip(HEADERS, COL_WIDTHS), start=1):
+        hc = ws.cell(row=1, column=col, value=h)
+        hc.font = hdr_font
+        hc.fill = hdr_fill
+        hc.alignment = hdr_align
+        hc.border = border
+        ws.column_dimensions[get_column_letter(col)].width = w
+
+    ws.freeze_panes = "A2"
+
+    contracts = db.scalars(select(AMCContract).order_by(AMCContract.id)).unique().all()
+    for i, con in enumerate(contracts):
+        row = i + 2
+        ws.row_dimensions[row].height = 18
+        is_even = i % 2 == 0
+        row_fill = PatternFill("solid", fgColor=BLUE_LIGHT if is_even else BLUE_PALE)
+        days_left = (con.end_date - today).days
+        values = [
+            i + 1,
+            amc_code(con.id),
+            con.title or "",
+            con.vendor.name if con.vendor else "",
+            con.contract_no or "",
+            con.sap_code or "",
+            ", ".join(asset_tag(a.id) for a in con.assets),
+            con.contract_type or "",
+            con.start_date.isoformat(),
+            con.end_date.isoformat(),
+            con.renewal_date.isoformat() if con.renewal_date else "",
+            float(con.annual_cost) if con.annual_cost else "",
+            con.payment_terms or "",
+            con.visits_included or "",
+            con.reminder_days or "",
+            con.reminder_emails or "",
+            (con.status or "").capitalize(),
+            days_left,
+            con.notes or "",
+            con.created_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M") if con.created_at else "",
+        ]
+        for col, val in enumerate(values, start=1):
+            dc = ws.cell(row=row, column=col, value=val)
+            dc.border = border
+            if col == STATUS_COL:
+                dc.fill = STATUS_FILLS.get(con.status or "", row_fill)
+                dc.font = bold_font
+                dc.alignment = centre_align
+            elif col == STATUS_COL + 1:
+                if days_left < 0:
+                    dc.fill = PatternFill("solid", fgColor=RED_LIGHT)
+                elif days_left <= 30:
+                    dc.fill = PatternFill("solid", fgColor=AMBER_LIGHT)
+                else:
+                    dc.fill = row_fill
+                dc.font = bold_font if days_left <= 30 else base_font
+                dc.alignment = centre_align
+            elif col in (1, 9, 10, 11, 12, 14, 20):
+                dc.fill = row_fill
+                dc.font = base_font
+                dc.alignment = centre_align
+            else:
+                dc.fill = row_fill
+                dc.font = base_font
+                dc.alignment = wrap_align
+
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(HEADERS))}1"
+
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

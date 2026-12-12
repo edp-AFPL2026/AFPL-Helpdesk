@@ -26,7 +26,7 @@ from app.schemas import (
     LicenseOut, LicensePage, LicenseUpdate,
 )
 from app.services import email as mail, notifications
-from app.services.license_import import build_template as build_license_template, import_licenses
+from app.services.license_import import build_export as build_license_export, build_template as build_license_template, import_licenses
 from app.services.secrets_box import decrypt, encrypt
 
 router = APIRouter(prefix="/api/licenses", tags=["Licenses"])
@@ -241,7 +241,7 @@ def list_licenses(
     expiring_soon: bool = False,
     expiry_filter: str | None = Query(None, description="active | expiring_soon | expired"),
     q: str | None = Query(None),
-    limit: int = Query(50, le=200),
+    limit: int = Query(50, le=500),
     offset: int = 0,
     db: Session = Depends(get_db),
     _: User = Depends(require_asset_manager),
@@ -1030,37 +1030,11 @@ def bulk_assign(
 
 
 @router.get("/export/csv")
-def export_licenses_csv(db: Session = Depends(get_db), _: User = Depends(require_asset_manager)):
-    """Download all licenses with assignment counts as CSV."""
+def export_licenses_xlsx(db: Session = Depends(get_db), _: User = Depends(require_asset_manager)):
+    """Download all licenses with assignment counts as a styled .xlsx."""
     today = _today()
-    lics = db.scalars(select(License).order_by(License.name)).unique().all()
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow([
-        "Code", "Name", "Publisher", "Type", "Scope", "Department",
-        "Total Seats", "Used Seats", "Free Seats",
-        "Purchase Date", "Expiry Date", "Status",
-        "Cost/Seat", "Total Cost", "Invoice No", "SAP Code", "Notes",
-    ])
-    for lic in lics:
-        used = lic.assigned_seats
-        status = "expired" if lic.expiry_date and lic.expiry_date < today else lic.status
-        writer.writerow([
-            lic.code, lic.name, lic.publisher, lic.license_type, lic.scope,
-            lic.department or "",
-            lic.total_seats, used, max(0, lic.total_seats - used),
-            lic.purchase_date.isoformat() if lic.purchase_date else "",
-            lic.expiry_date.isoformat() if lic.expiry_date else "Perpetual",
-            status,
-            lic.cost_per_seat or "", lic.total_cost or "",
-            lic.invoice_no or "", lic.sap_code or "", lic.notes or "",
-        ])
-
-    output.seek(0)
-    filename = f"licenses_{today.isoformat()}.csv"
-    return StreamingResponse(
-        iter([output.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    return Response(
+        content=build_license_export(db),
+        media_type=XLSX_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="licenses-export-{today.isoformat()}.xlsx"'},
     )

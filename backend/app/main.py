@@ -19,8 +19,9 @@ from app.services.notifications import notification_cleanup_loop
 from app.services.ticket_reminders import due_soon_reminder_loop
 from app.services.amc_reminders import amc_expiry_reminder_loop
 from app.services.license_reminders import license_expiry_reminder_loop
+from app.services.asset_warranty_reminders import asset_warranty_reminder_loop
 from app.services.ratelimit import RateLimitMiddleware
-from app.routers import admin_users, amc, assets, auth, bookings, categories, dashboard, departments, halls, inbox, it_support, licenses, mailboxes, nav, notices, notifications, push, remote, search, settings as settings_router, tickets, vendors
+from app.routers import admin_users, amc, asset_brands, asset_specs, assets, auth, bookings, categories, dashboard, departments, halls, inbox, it_support, licenses, mailboxes, nav, notices, notifications, push, remote, search, settings as settings_router, tickets, vendors
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -113,6 +114,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(due_soon_reminder_loop()),
         asyncio.create_task(amc_expiry_reminder_loop()),
         asyncio.create_task(license_expiry_reminder_loop()),
+        asyncio.create_task(asset_warranty_reminder_loop()),
         asyncio.create_task(_refresh_token_cleanup_loop()),
     ]
     yield
@@ -169,7 +171,7 @@ async def protect(request: Request, call_next):
         del response.headers["server"]
     return response
 
-for r in (auth, admin_users, it_support, notices, categories, tickets, dashboard, halls, bookings, remote, notifications, push, departments, settings_router, search, inbox, mailboxes, nav, vendors, assets, amc, licenses):
+for r in (auth, admin_users, it_support, notices, categories, tickets, dashboard, halls, bookings, remote, notifications, push, departments, settings_router, search, inbox, mailboxes, nav, vendors, assets, amc, licenses, asset_specs, asset_brands):
     app.include_router(r.router)
 
 # Local image storage is for development only; use STORAGE_BACKEND=drive in production
