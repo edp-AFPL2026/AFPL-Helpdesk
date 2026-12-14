@@ -439,7 +439,7 @@ export default function AdminDashboard() {
                     counters={person[personView]}
                     onSliceClick={personView === 'assigned'
                       ? (status) => navigate(`/admin/tickets?status=${encodeURIComponent(status)}&support_id=${person.person.id}`)
-                      : undefined}
+                      : (status) => navigate(`/admin/tickets?status=${encodeURIComponent(status)}&raised_by_id=${person.person.id}`)}
                   />
                 </>
               )}

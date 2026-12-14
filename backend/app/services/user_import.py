@@ -72,7 +72,7 @@ def build_export(db: Session) -> bytes:
     base_font = Font(size=10, name="Calibri")
     bold_font = Font(bold=True, size=10, name="Calibri")
 
-    HEADERS    = ["#", "Name", "Username", "Email", "Department", "Role", "Status", "Hall Manager", "Registered (UTC)"]
+    HEADERS    = ["Sr. No.", "Name", "Username", "Email", "Department", "Role", "Status", "Hall Manager", "Registered (UTC)"]
     COL_WIDTHS = [5,   24,     16,         30,      18,           12,     12,        13,             20]
 
     ROLE_FILLS = {
@@ -180,7 +180,7 @@ def build_support_export(members: list) -> bytes:
     base_font = Font(size=10, name="Calibri")
     bold_font = Font(bold=True, size=10, name="Calibri")
 
-    HEADERS = ["#", "Name", "Username", "Email", "Department", "Sub-types", "Availability", "Can Post Notices", "Open Tickets"]
+    HEADERS = ["Sr. No.", "Name", "Username", "Email", "Department", "Sub-types", "Availability", "Can Post Notices", "Open Tickets"]
     COL_WIDTHS = [5, 22, 16, 30, 18, 34, 14, 16, 12]
 
     ws.row_dimensions[1].height = 22

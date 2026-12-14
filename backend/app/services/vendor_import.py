@@ -58,7 +58,7 @@ def build_export(db: Session) -> bytes:
     }
 
     HEADERS = [
-        "#", "Code", "Name", "SAP Code", "Type", "Services", "Status",
+        "Sr. No.", "Code", "Name", "SAP Code", "Type", "Services", "Status",
         "Contact Name", "Phone", "Email",
         "Alt Contact", "Alt Phone",
         "Address", "GSTIN", "PAN", "Payment Terms", "Notes", "Created",

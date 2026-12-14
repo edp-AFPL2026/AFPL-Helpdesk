@@ -375,14 +375,14 @@ def build_report_pdf(
     story += [*_section_heading("By Category", h2), cat_tbl, Spacer(1, 8)]
 
     # ── ticket list table (8 cols, sum = W exactly) ───────────────────────────
-    # #(4%) + Code(10%) + Title(29%) + Priority(9%) + Status(13%) + RaisedBy(13%) + AssignedTo(13%) + Created(9%) = 100%
-    tl_col_w = [W*0.04, W*0.10, W*0.29, W*0.09, W*0.13, W*0.13, W*0.13, W*0.09]
-    tl_hdr = [Paragraph(h, small_b) for h in ["#", "Code", "Title / Category", "Priority", "Status", "Raised By", "Assigned To", "Created"]]
+    # Sr.No.(6%) + Code(10%) + Title(28%) + Priority(9%) + Status(12%) + RaisedBy(13%) + AssignedTo(13%) + Created(9%) = 100%
+    tl_col_w = [W*0.06, W*0.10, W*0.28, W*0.09, W*0.12, W*0.13, W*0.13, W*0.09]
+    tl_hdr = [Paragraph(h, small_b) for h in ["Sr. No.", "Code", "Title / Category", "Priority", "Status", "Raised By", "Assigned To", "Created"]]
     tl_rows = [tl_hdr]
     for idx, t in enumerate(tickets, 1):
         sh = _STATUS_HEX.get(t.status, "#333")
         tl_rows.append([
-            Paragraph(str(idx), small),
+            Paragraph(f'<para alignment="center">{idx}</para>', small),
             Paragraph(f'<b>{escape(t.code)}</b>', small),
             Paragraph(f'{escape(t.title)}<br/><font color="#888888" size="6">{escape(t.category or "")}</font>', small),
             Paragraph(escape(t.priority or "—"), small),
@@ -399,6 +399,7 @@ def build_report_pdf(
         ("GRID",          (0, 0),  (-1, -1), 0.3, colors.HexColor("#d0d8e8")),
         ("FONTSIZE",      (0, 0),  (-1, -1), 7.5),
         ("VALIGN",        (0, 0),  (-1, -1), "TOP"),
+        ("ALIGN",         (0, 0),  (0, -1),  "CENTER"),   # Sr. No. column centred
         ("TOPPADDING",    (0, 0),  (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0),  (-1, -1), 3),
     ]))

@@ -554,12 +554,12 @@ def download_report(
         import io as _io
         buf = _io.StringIO()
         writer = _csv.writer(buf)
-        writer.writerow(["Ticket ID", "Issue or Problem", "Category", "Priority", "Status", "Department",
+        writer.writerow(["Sr. No.", "Ticket ID", "Issue or Problem", "Category", "Priority", "Status", "Department",
                          "Raised By", "Assigned To", "Created", "Closed", "Resolved In"])
-        for t in tickets:
+        for i, t in enumerate(tickets, 1):
             resolved_in = _resolution_time(t.created_at, t.closed_at) or ""
             writer.writerow([
-                t.code, t.title, t.category, t.priority, t.status, t.department,
+                i, t.code, t.title, t.category, t.priority, t.status, t.department,
                 t.raised_by_name, t.assigned_to.name if t.assigned_to else "Unassigned",
                 t.created_at.strftime("%d %b %Y") if t.created_at else "",
                 t.closed_at.strftime("%d %b %Y") if t.closed_at else "",
@@ -580,9 +580,9 @@ def download_report(
         ws = wb.active
         ws.title = "Complaints Report"
 
-        headers = ["Ticket ID", "Issue or Problem", "Category", "Priority", "Status",
+        headers = ["Sr. No.", "Ticket ID", "Issue or Problem", "Category", "Priority", "Status",
                    "Department", "Raised By", "Assigned To", "Created", "Closed", "Resolved In"]
-        col_widths  = [12,         32,                18,         12,          14,
+        col_widths  = [5,  12,         32,                18,         12,          14,
                        16,            20,           18,            13,       13,       12]
 
         # ── Title banner (row 1) ──────────────────────────────────────────────
@@ -625,10 +625,11 @@ def download_report(
         row_fills = ["FFFFFF", "F0F4FA"]   # alternating white / light blue-grey
         data_border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-        for ri, t in enumerate(tickets, 3):
+        for ri, (seq, t) in enumerate(((i + 1, t) for i, t in enumerate(tickets)), 3):
             resolved_in = _resolution_time(t.created_at, t.closed_at)
 
             row_data = [
+                seq,
                 t.code or "",
                 t.title or "",
                 t.category or "",

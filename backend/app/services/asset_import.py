@@ -286,7 +286,7 @@ def build_export(db: Session) -> bytes:
     }
 
     HEADERS = [
-        "#", "Tag", "Type", "Brand", "Model", "Serial No", "SAP Code", "Status", "Vendor",
+        "Sr. No.", "Tag", "Type", "Brand", "Model", "Serial No", "SAP Code", "Status", "Vendor",
         "Purchase Date", "Cost (₹)", "Invoice No", "Warranty Start", "Warranty End",
         "Assigned To", "Department", "Location", "OS", "License Key", "Specs", "Notes", "Created",
     ]
@@ -399,7 +399,7 @@ def build_users_overview_export(rows: list) -> bytes:
         "hod":     PatternFill("solid", fgColor=AMBER_LIGHT),
     }
 
-    HEADERS    = ["#", "Name", "Email", "Department", "Role", "Assets Assigned", "AMC Contracts"]
+    HEADERS    = ["Sr. No.", "Name", "Email", "Department", "Role", "Assets Assigned", "AMC Contracts"]
     COL_WIDTHS = [5,   26,     32,      20,            14,     16,                16]
 
     ROLE_COL   = HEADERS.index("Role") + 1
