@@ -59,7 +59,7 @@ const AssetBrandMaster = lazy(() => import('./pages/AssetBrandMaster.jsx'));
 const AssetForm = lazy(() => import('./pages/AssetForm.jsx'));
 const AssetDetail = lazy(() => import('./pages/AssetDetail.jsx'));
 const AssetHistory = lazy(() => import('./pages/AssetHistory.jsx'));
-const AdminAMC = lazy(() => import('./pages/AdminAMC.jsx'));
+const AdminAMC = lazy(() => import('./pages/AdminAmc.jsx'));
 const AMCForm = lazy(() => import('./pages/AMCForm.jsx'));
 const AMCDetail = lazy(() => import('./pages/AMCDetail.jsx'));
 const AmcHistory = lazy(() => import('./pages/AmcHistory.jsx'));
