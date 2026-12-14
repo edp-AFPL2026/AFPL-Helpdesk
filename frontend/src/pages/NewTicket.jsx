@@ -265,25 +265,94 @@ export default function NewTicket() {
           <label htmlFor="nt-title">Title *</label>
           <input id="nt-title" value={f.title} onChange={set('title')} required minLength={3} maxLength={200} placeholder="Short summary of the problem" />
         </div>
-        <div className="grid2">
-          <div className="field">
-            <label htmlFor="nt-category">Category *</label>
-            <Select id="nt-category" value={category} onChange={set('category')}>
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {catLabel(c)}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="field">
-            <label htmlFor="nt-priority">Priority *</label>
-            <Select id="nt-priority" value={f.priority} onChange={set('priority')}>
-              {PRIORITIES.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </Select>
-          </div>
+        {/* ── Department group picker → then category ── */}
+        {(() => {
+          // Build dept → categories map from items
+          const deptMap = {};
+          for (const item of categoryItems) {
+            const dept = item.department || 'Other';
+            if (!deptMap[dept]) deptMap[dept] = [];
+            deptMap[dept].push(item);
+          }
+          const depts = Object.keys(deptMap).sort();
+          const selectedDept = category ? (categoryItems.find((c) => c.name === category)?.department || depts[0]) : '';
+          const deptCats = selectedDept ? deptMap[selectedDept] || [] : [];
+
+          const DEPT_ICON = { IT: '💻', HR: '🧑‍💼', Accounts: '📊', Finance: '💰', Admin: '🏢', Maintenance: '🔧', Security: '🔒' };
+
+          return (
+            <div className="field">
+              <label>Category *</label>
+              {/* Step 1 — department group cards */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                {depts.map((dept) => {
+                  const active = selectedDept === dept;
+                  return (
+                    <button
+                      key={dept}
+                      type="button"
+                      onClick={() => {
+                        const first = deptMap[dept]?.[0]?.name || '';
+                        setF((prev) => ({ ...prev, category: first }));
+                      }}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 7,
+                        padding: '8px 16px', borderRadius: 20,
+                        border: active ? '2px solid var(--primary, #3a609c)' : '1.5px solid var(--border, #d0d7e2)',
+                        background: active ? 'rgba(58,96,156,.1)' : 'var(--card-bg, #fff)',
+                        color: active ? 'var(--primary, #3a609c)' : 'var(--text)',
+                        fontWeight: active ? 700 : 500,
+                        fontSize: '.9rem', cursor: 'pointer', transition: 'all .15s',
+                      }}
+                    >
+                      <span>{DEPT_ICON[dept] || '📋'}</span>
+                      {dept}
+                      <span style={{ fontSize: '.75rem', opacity: .6, marginLeft: 2 }}>({deptMap[dept].length})</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Step 2 — categories within selected dept */}
+              {selectedDept && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {deptCats.map((item) => {
+                    const active = category === item.name;
+                    return (
+                      <button
+                        key={item.name}
+                        type="button"
+                        onClick={() => setF((prev) => ({ ...prev, category: item.name }))}
+                        style={{
+                          padding: '7px 15px', borderRadius: 8, fontSize: '.88rem',
+                          border: active ? '2px solid var(--primary, #3a609c)' : '1.5px solid var(--border, #d0d7e2)',
+                          background: active ? 'var(--primary, #3a609c)' : 'var(--card-bg, #fff)',
+                          color: active ? '#fff' : 'var(--text)',
+                          fontWeight: active ? 700 : 400,
+                          cursor: 'pointer', transition: 'all .15s',
+                        }}
+                      >
+                        {item.name}
+                        {item.requires_approval && (
+                          <span title="Requires HOD approval" style={{ marginLeft: 5, fontSize: '.75rem', opacity: .8 }}>🔒</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {/* Hidden input keeps the value in form state */}
+              <input type="hidden" value={category} required />
+            </div>
+          );
+        })()}
+        <div className="field" style={{ maxWidth: 220 }}>
+          <label htmlFor="nt-priority">Priority *</label>
+          <Select id="nt-priority" value={f.priority} onChange={set('priority')}>
+            {PRIORITIES.map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </Select>
         </div>
         {requiresApproval && (
           <div style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(58,96,156,.07)', border: '1.5px solid var(--primary, #3a609c)', borderLeft: '4px solid var(--primary, #3a609c)', marginBottom: 4 }}>

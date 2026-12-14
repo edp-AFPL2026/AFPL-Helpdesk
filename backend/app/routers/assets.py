@@ -671,7 +671,7 @@ def create_asset_with_attachment(
     brand: str | None = Form(None),
     model: str | None = Form(None),
     serial_number: str | None = Form(None),
-    sap_product_code: str = Form(...),
+    sap_product_code: str | None = Form(None),
     purchase_date: date | None = Form(None),
     purchase_cost: float | None = Form(None),
     invoice_no: str | None = Form(None),
@@ -693,10 +693,8 @@ def create_asset_with_attachment(
     user: User = Depends(require_asset_creator),
 ):
     """Create an asset and optionally attach its invoice/warranty card in the same form submission."""
-    if not sap_product_code.strip():
-        raise HTTPException(400, "SAP product code is required")
     data = AssetIn(
-        type=type, brand=brand, model=model, serial_number=serial_number, sap_product_code=sap_product_code.strip(),
+        type=type, brand=brand, model=model, serial_number=serial_number, sap_product_code=sap_product_code.strip() if sap_product_code else None,
         purchase_date=purchase_date, purchase_cost=purchase_cost, invoice_no=invoice_no, vendor_id=vendor_id,
         warranty_start=warranty_start, warranty_end=warranty_end, warranty_reminder_days=warranty_reminder_days,
         warranty_reminder_emails=warranty_reminder_emails,

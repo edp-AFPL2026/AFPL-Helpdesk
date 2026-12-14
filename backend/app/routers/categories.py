@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -75,3 +75,24 @@ def update_category(category_id: int, data: CategoryUpdate, db: Session = Depend
     db.commit()
     tickets, support = counts(db)
     return _out(c, tickets, support)
+
+
+@router.delete("/{category_id}", status_code=204)
+def delete_category(category_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Permanently delete a category. Blocked if any open tickets still use it."""
+    c = db.get(Category, category_id)
+    if not c:
+        raise HTTPException(404, "Category not found")
+    open_count = db.scalar(
+        select(func.count()).select_from(Ticket)
+        .where(Ticket.category == c.name, Ticket.status.notin_(["Closed", "Resolved"]))
+    )
+    if open_count:
+        raise HTTPException(
+            409,
+            f'"{c.name}" has {open_count} open ticket{"s" if open_count > 1 else ""}. '
+            "Close or reassign them before deleting this category."
+        )
+    db.execute(delete(UserSubType).where(UserSubType.name == c.name))
+    db.delete(c)
+    db.commit()

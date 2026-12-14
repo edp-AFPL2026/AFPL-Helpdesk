@@ -684,25 +684,46 @@ tr:hover td { background: #eff5fd; }
 .ml-search input { padding-left: 32px; }
 .ml-count { color: var(--muted); font-size: .8rem; white-space: nowrap; margin-left: auto; }
 .ml-box > .alert, .ml-box > .error, .ml-box > .success { margin: 10px 14px 0; }
-.ml-list { list-style: none; margin: 0; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.ml-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; min-height: 48px; }
-.ml-list li:hover { background: #f6f9fd; border-color: #cfd8e6; }
-.ml-list li.off .ml-name b, .ml-list li.off .ml-facts { color: #8a96a4; }
-.ml-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
-.ml-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ml-name input { padding: 5px 9px; }
-.ml-warn { font-size: .75rem; color: #8a5a00; white-space: normal; }
-.ml-facts { display: flex; gap: 16px; white-space: nowrap; min-width: 90px; color: var(--muted); font-size: .85rem; justify-content: flex-start; }
+/* Category list — card grid */
+.ml-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.ml-list li {
+  display: flex; flex-direction: column; gap: 0;
+  padding: 12px 14px 10px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--card-bg, #fff); transition: border-color .15s, box-shadow .15s;
+  min-height: 90px;
+}
+.ml-list li:hover { border-color: #c0cede; box-shadow: 0 2px 8px rgba(30,50,90,.07); }
+.ml-list li.off { opacity: .72; }
+.ml-list li.off .ml-name b { color: #8a96a4; }
+/* name row — full width, text wraps naturally */
+.ml-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; min-width: 0; padding-bottom: 10px; }
+.ml-name b { font-size: .95rem; word-break: break-word; line-height: 1.3; }
+.ml-name input { flex: 1 1 120px; min-width: 0; padding: 5px 9px; }
+.ml-warn { font-size: .73rem; color: #8a5a00; }
+.ml-facts { display: flex; gap: 16px; color: var(--muted); font-size: .85rem; }
 .ml-facts b { color: var(--text, #1d2733); }
-.ml-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; min-width: 150px; }
+/* action buttons row */
+.ml-actions {
+  display: flex; align-items: center; gap: 5px;
+  border-top: 1px solid var(--border); padding-top: 10px; margin-top: auto;
+  overflow: hidden;
+}
+.ml-actions button {
+  flex: 1 1 0; min-width: 0;
+  height: 30px; padding: 0 6px; font-size: .78rem; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Delete gets a fixed width — does not flex-grow */
+.ml-actions button.danger { flex: 0 0 auto; padding: 0 12px; }
+/* toggle switch */
 .ml-sw { all: unset; box-sizing: border-box; width: 38px; height: 22px; border-radius: 999px; background: #c5cdd8; position: relative; cursor: pointer; transition: background .2s; flex-shrink: 0; }
 .ml-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s; }
 .ml-sw.on { background: var(--ok); }
 .ml-sw.on::after { transform: translateX(16px); }
 .ml-sw:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ml-sw:disabled { opacity: .6; cursor: wait; }
-@media (max-width: 900px) { .ml-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); } }
-@media (max-width: 700px) { .ml-list { grid-template-columns: 1fr; } .ml-list li { grid-template-columns: 1fr auto; } .ml-facts { display: none; } .ml-count { margin-left: 0; } }
+@media (max-width: 700px) { .ml-list { grid-template-columns: 1fr; } .ml-facts { display: none; } .ml-count { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .ml-sw, .ml-sw::after { transition: none; } }
 
 /* on / off switch */

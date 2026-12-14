@@ -109,41 +109,78 @@ const SPEC_SCHEMA = {
     { key: 'battery', label: 'Battery',      placeholder: 'e.g. 56 Wh (~8 hrs)' },
   ],
   Server: [
-    /* General */
-    { key: 'form_factor',   label: 'Form Factor',           placeholder: 'e.g. Rack / Tower / Blade' },
-    { key: 'rack_units',    label: 'Rack Units (U)',         placeholder: 'e.g. 2U' },
-    /* Processor */
-    { key: 'cpu',           label: 'Processor',             placeholder: 'e.g. Intel Xeon Silver 4214R' },
-    { key: 'cpu_sockets',   label: 'CPU Sockets',           placeholder: 'e.g. 2' },
-    { key: 'cpu_cores',     label: 'Total Cores',           placeholder: 'e.g. 24 (12 per socket)' },
-    /* Memory */
-    { key: 'ram',           label: 'RAM Installed',         placeholder: 'e.g. 64 GB ECC DDR4' },
-    { key: 'ram_slots',     label: 'RAM Slots',             placeholder: 'e.g. 24 DIMM slots' },
-    { key: 'ram_max',       label: 'Max RAM Capacity',      placeholder: 'e.g. 3 TB' },
-    { key: 'ram_speed',     label: 'RAM Speed',             placeholder: 'e.g. 3200 MHz' },
-    /* Storage */
-    { key: 'storage',       label: 'Storage / RAID',        placeholder: 'e.g. 4 × 1.8 TB SAS (RAID 5)', multi: true },
-    { key: 'drive_bays',    label: 'Drive Bays',            placeholder: 'e.g. 8 × 2.5" SFF' },
-    { key: 'drive_types',   label: 'Supported Drive Types', placeholder: 'e.g. SAS, SATA, NVMe SSD' },
-    /* RAID */
-    { key: 'raid',          label: 'RAID Controller',       placeholder: 'e.g. HP Smart Array P408i' },
-    { key: 'raid_levels',   label: 'RAID Levels',           placeholder: 'e.g. 0, 1, 5, 6, 10' },
-    /* Network */
-    { key: 'network',       label: 'Network Ports',         placeholder: 'e.g. 4 × 1GbE LOM' },
-    { key: 'network_exp',   label: 'Network Expansion',     placeholder: 'e.g. 2 × PCIe NIC slots' },
-    /* Expansion */
-    { key: 'pcie_slots',    label: 'PCIe Slots',            placeholder: 'e.g. 3 × PCIe 4.0 x16' },
-    { key: 'gpu',           label: 'GPU / Accelerator',     placeholder: 'e.g. NVIDIA Tesla T4 (optional)' },
-    /* Power */
-    { key: 'psu',           label: 'Power Supply',          placeholder: 'e.g. 2 × 800W Platinum' },
-    { key: 'psu_redundancy',label: 'PSU Redundancy',        placeholder: 'e.g. Hot-plug redundant' },
-    /* Management */
-    { key: 'mgmt',          label: 'Remote Management',     placeholder: 'e.g. iDRAC9 / iLO5 / IPMI 2.0' },
-    /* OS */
-    { key: 'os_support',    label: 'Supported OS / Hypervisors', placeholder: 'e.g. Windows Server, RHEL, VMware ESXi' },
-    /* Physical */
-    { key: 'dimensions',    label: 'Dimensions (H×W×D)',    placeholder: 'e.g. 86.8 × 482.0 × 785.0 mm' },
-    { key: 'weight',        label: 'Weight',                placeholder: 'e.g. 26.9 kg (max config)' },
+    { key: 'server_type', label: 'Server Type',      placeholder: 'Select type',
+      options: ['Tower', 'Rack', 'Blade'] },
+    { key: 'cpu',         label: 'Processor',        placeholder: 'e.g. Intel Xeon Silver 4214R' },
+    { key: 'cpu_cores',   label: 'Total Cores',      placeholder: 'e.g. 24',
+      options: ['4', '6', '8', '10', '12', '16', '20', '24', '28', '32', '40', '48', '56', '64', '80', '96', '112', '128', '192', '256'] },
+    { key: 'ram',         label: 'RAM Installed',    placeholder: 'e.g. 64 GB ECC DDR4' },
+    { key: 'storage',     label: 'Storage / RAID',   placeholder: 'e.g. 1 TB SSD (SATA)', multi: true, withQty: true },
+    { key: 'raid',        label: 'RAID Controller',  placeholder: 'e.g. HP Smart Array P408i-a',
+      options: [
+        'No RAID Controller',
+        'Onboard RAID (Software)',
+        'Dell PERC H330',
+        'Dell PERC H730P',
+        'Dell PERC H740P',
+        'Dell PERC H755',
+        'Dell PERC H840',
+        'HP Smart Array P408i-a',
+        'HP Smart Array P416ie-m',
+        'HP Smart Array P816i-a',
+        'HPE MR216i-o',
+        'LSI MegaRAID 9460-16i',
+        'LSI MegaRAID 9560-16i',
+        'Broadcom MegaRAID 9560-8i',
+        'Adaptec SmartRAID 3154-16i',
+        'Lenovo ThinkSystem RAID 940-8i',
+      ] },
+    { key: 'network',     label: 'Network Ports',    placeholder: 'e.g. 4 × 1GbE LOM',
+      options: [
+        '2 × 1GbE (Onboard)',
+        '4 × 1GbE (Onboard)',
+        '2 × 10GbE (Onboard)',
+        '4 × 10GbE (Onboard)',
+        '2 × 25GbE SFP28',
+        '2 × 40GbE QSFP+',
+        '2 × 100GbE QSFP28',
+        '1GbE LOM 4-Port',
+        '10GbE LOM 2-Port',
+        'Dual-Port 10GbE NIC',
+        'Quad-Port 1GbE NIC',
+        'Dual-Port 25GbE NIC',
+      ] },
+    { key: 'psu',         label: 'Power Supply',     placeholder: 'e.g. 2 × 800W Platinum',
+      options: [
+        '1 × 300W (Non-Redundant)',
+        '1 × 350W (Non-Redundant)',
+        '1 × 500W (Non-Redundant)',
+        '1 × 750W (Non-Redundant)',
+        '2 × 300W Platinum (Redundant)',
+        '2 × 500W Platinum (Redundant)',
+        '2 × 800W Platinum (Redundant)',
+        '2 × 1000W Platinum (Redundant)',
+        '2 × 1200W Platinum (Redundant)',
+        '2 × 1600W Titanium (Redundant)',
+        '2 × 2000W Titanium (Redundant)',
+        '4 × 1200W Platinum (Redundant)',
+      ] },
+    { key: 'mgmt',        label: 'Remote Management', placeholder: 'e.g. iDRAC9 Enterprise',
+      options: [
+        'iDRAC9 Basic (Dell)',
+        'iDRAC9 Express (Dell)',
+        'iDRAC9 Enterprise (Dell)',
+        'iDRAC9 Datacenter (Dell)',
+        'iLO 5 Standard (HPE)',
+        'iLO 5 Advanced (HPE)',
+        'iLO 6 Standard (HPE)',
+        'iLO 6 Advanced (HPE)',
+        'XClarity Controller (Lenovo)',
+        'iRMC S6 (Fujitsu)',
+        'AMT (Intel)',
+        'IPMI 2.0',
+        'None',
+      ] },
   ],
   Monitor: [
     { key: 'size',         label: 'Screen Size',    placeholder: 'e.g. 24"' },
@@ -781,16 +818,17 @@ export default function AssetForm() {
                           .filter((b) => !selectedGroup || b.asset_category === selectedGroup.category || b.asset_category === 'all')
                           .filter((b) => !['Phone', 'Tablet'].includes(f.type) || PHONE_TABLET_BRANDS.has(b.value))
                           .map((b) => b.value),
-                        ...(['Phone', 'Tablet'].includes(f.type) || selectedGroup?.key === 'non_it_machine' ? ['Other'] : []),
+                        ...(['Phone', 'Tablet', 'Server'].includes(f.type) || selectedGroup?.key === 'non_it_machine' ? ['Other'] : []),
                       ]}
                       placeholder={
                         f.type === 'Phone'  ? 'e.g. Apple, Samsung, OnePlus' :
                         f.type === 'Tablet' ? 'e.g. Apple, Samsung, Lenovo'  :
+                        f.type === 'Server' ? 'e.g. Dell, HP, Lenovo, IBM'   :
                         selectedGroup?.key === 'non_it_machine' ? 'e.g. Buhler, Toshiba, Frech' :
                         'e.g. Dell, Lenovo, HP'
                       }
                     />
-                    {f.brand === 'Other' && (['Phone', 'Tablet'].includes(f.type) || selectedGroup?.key === 'non_it_machine') && (
+                    {f.brand === 'Other' && (['Phone', 'Tablet', 'Server'].includes(f.type) || selectedGroup?.key === 'non_it_machine') && (
                       <input
                         value={f.brand_other}
                         onChange={(e) => setF({ ...f, brand_other: e.target.value })}
@@ -810,22 +848,12 @@ export default function AssetForm() {
                     <input value={f.serial_number} onChange={set('serial_number')} />
                   </div>
                 </div>
-                {!isMinor && (
-                  <div className="grid3">
-                    <div className="field">
-                      <label>SAP product code *</label>
-                      <input value={f.sap_product_code} onChange={set('sap_product_code')} required={!isMinor} />
-                    </div>
+                <div className="grid3">
+                  <div className="field">
+                    <label>SAP product code <span className="muted small">(optional)</span></label>
+                    <input value={f.sap_product_code} onChange={set('sap_product_code')} />
                   </div>
-                )}
-                {isMinor && (
-                  <div className="grid3">
-                    <div className="field">
-                      <label>SAP product code <span className="muted small">(optional for accessories)</span></label>
-                      <input value={f.sap_product_code} onChange={set('sap_product_code')} />
-                    </div>
-                  </div>
-                )}
+                </div>
               </>
             );
           })()}
@@ -1035,26 +1063,51 @@ export default function AssetForm() {
                       const addEntry = () => {
                         setF((prev) => ({ ...prev, specFields: { ...prev.specFields, [field.key]: [...entries, ''] } }));
                       };
+                      /* withQty: entry stored as "4 × 1 TB SSD" — parse qty prefix if present */
+                      const parseQty = (entry) => {
+                        const m = (entry || '').match(/^(\d+)\s*[×x]\s*([\s\S]*)$/);
+                        return m ? { qty: m[1], desc: m[2] } : { qty: '', desc: entry || '' };
+                      };
+                      const buildQtyEntry = (qty, desc) => qty ? `${qty} × ${desc}` : desc;
                       return (
                         <div className="field" key={field.key} style={{ gridColumn: entries.length > 1 ? 'span 2' : undefined }}>
                           <label>{field.label}</label>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            {entries.map((entry, idx) => (
+                            {entries.map((entry, idx) => {
+                              const { qty, desc } = field.withQty ? parseQty(entry) : { qty: '', desc: entry };
+                              return (
                               <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                  {field.withQty && (
+                                    <>
+                                      <input
+                                        type="number"
+                                        min="1"
+                                        value={qty}
+                                        onChange={(e) => updateEntry(idx, buildQtyEntry(e.target.value, desc))}
+                                        placeholder="Qty"
+                                        style={{ width: 64, flexShrink: 0, textAlign: 'center' }}
+                                      />
+                                      <span style={{ color: 'var(--muted)', flexShrink: 0, fontSize: '1rem' }}>×</span>
+                                    </>
+                                  )}
                                   <div style={{ flex: 1 }}>
                                     {suggestions.length > 0 ? (
                                       <ComboBox
-                                        value={entry}
-                                        onChange={(e) => updateEntry(idx, e.target.value)}
+                                        value={field.withQty ? desc : entry}
+                                        onChange={(e) => field.withQty
+                                          ? updateEntry(idx, buildQtyEntry(qty, e.target.value))
+                                          : updateEntry(idx, e.target.value)}
                                         options={suggestions}
                                         placeholder={field.placeholder}
                                         maxLength={120}
                                       />
                                     ) : (
                                       <input
-                                        value={entry}
-                                        onChange={(e) => updateEntry(idx, e.target.value)}
+                                        value={field.withQty ? desc : entry}
+                                        onChange={(e) => field.withQty
+                                          ? updateEntry(idx, buildQtyEntry(qty, e.target.value))
+                                          : updateEntry(idx, e.target.value)}
                                         placeholder={field.placeholder}
                                         maxLength={120}
                                       />
@@ -1072,17 +1125,18 @@ export default function AssetForm() {
                                     </button>
                                   )}
                                 </div>
-                                {entry === 'Other' && (
+                                {(field.withQty ? desc : entry) === 'Other' && (
                                   <input
                                     autoFocus
                                     placeholder={`Enter custom ${field.label.toLowerCase()}…`}
                                     maxLength={120}
-                                    onChange={(e) => { if (e.target.value) updateEntry(idx, e.target.value); }}
+                                    onChange={(e) => { if (e.target.value) updateEntry(idx, field.withQty ? buildQtyEntry(qty, e.target.value) : e.target.value); }}
                                     style={{ marginLeft: 0 }}
                                   />
                                 )}
                               </div>
-                            ))}
+                              );
+                            })}
                             <button
                               type="button"
                               className="secondary sm"

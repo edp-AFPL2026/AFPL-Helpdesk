@@ -924,7 +924,7 @@ class AssetIn(BaseModel):
     brand: str | None = Field(default=None, max_length=80)
     model: str | None = Field(default=None, max_length=80)
     serial_number: str | None = Field(default=None, max_length=120)
-    sap_product_code: str = Field(min_length=1, max_length=60)
+    sap_product_code: str | None = Field(default=None, max_length=60)
     purchase_date: date | None = None
     purchase_cost: float | None = Field(default=None, ge=0)
     invoice_no: str | None = Field(default=None, max_length=80)
@@ -941,13 +941,6 @@ class AssetIn(BaseModel):
     os_name: str | None = Field(default=None, max_length=80)
     license_key: str | None = Field(default=None, max_length=160)
     notes: str | None = Field(default=None, max_length=2000)
-
-    @field_validator("sap_product_code")
-    @classmethod
-    def _sap_code_required(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("SAP product code is required")
-        return v.strip()
 
 
 class WarrantyReminderUpdate(BaseModel):
