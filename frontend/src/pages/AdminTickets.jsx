@@ -16,6 +16,7 @@ export default function AdminTickets() {
     category: params.get('category') || '',
     priority: '',
     support_id: params.get('support_id') || '',
+    raised_by_id: params.get('raised_by_id') || '',
     unassigned: params.get('unassigned') === '1',
     overdue: params.get('overdue') === '1',
     date_from: '',
