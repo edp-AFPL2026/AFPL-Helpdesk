@@ -8,6 +8,7 @@ python-multipart>=0.0.9
 PyJWT>=2.9
 bcrypt>=4.2
 Pillow>=10.4
+PyMuPDF>=1.24
 reportlab>=4.2
 google-api-python-client>=2.140   # Google Drive image storage
 cryptography>=42   # encrypts saved remote passwords

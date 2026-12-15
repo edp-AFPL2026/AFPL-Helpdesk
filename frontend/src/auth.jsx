@@ -4,11 +4,6 @@ import { clearStack } from './navStack.js';
 
 const AuthContext = createContext(null);
 
-// On HTTP (intranet), sessionStorage bridges the access token across page refreshes
-// since HttpOnly cookies through an IIS ARR proxy can be unreliable over plain HTTP.
-// On HTTPS the HttpOnly refresh cookie works correctly and sessionStorage is skipped.
-const USE_SESSION_CACHE = window.location.protocol === 'http:';
-
 function doRefresh(setUser, setServerDown, setLoading) {
   fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' })
     .then((res) => {
@@ -18,13 +13,11 @@ function doRefresh(setUser, setServerDown, setLoading) {
     })
     .then((data) => {
       tokenStore.set(data.access_token);
-      if (USE_SESSION_CACHE) sessionStorage.setItem('_at', data.access_token);
       return api('/api/auth/me');
     })
     .then(setUser)
     .catch((err) => {
       tokenStore.clear();
-      if (USE_SESSION_CACHE) sessionStorage.removeItem('_at');
       if (!err?.auth) setServerDown(true);
     })
     .finally(() => setLoading(false));
@@ -36,21 +29,6 @@ export function AuthProvider({ children }) {
   const [serverDown, setServerDown] = useState(false);
 
   useEffect(() => {
-    // On HTTP: sessionStorage bridges the token across page refreshes (cleared when browser closes).
-    // On HTTPS: skip sessionStorage — the HttpOnly cookie works correctly and is more secure.
-    const cached = USE_SESSION_CACHE ? sessionStorage.getItem('_at') : null;
-    if (cached) {
-      tokenStore.set(cached);
-      api('/api/auth/me')
-        .then(setUser)
-        .catch(() => {
-          tokenStore.clear();
-          sessionStorage.removeItem('_at');
-          doRefresh(setUser, setServerDown, setLoading);
-        })
-        .finally(() => setLoading(false));
-      return;
-    }
     doRefresh(setUser, setServerDown, setLoading);
   }, []);
 
@@ -82,7 +60,6 @@ export function AuthProvider({ children }) {
   const login = async (username, password) => {
     const res = await api('/api/auth/login', { method: 'POST', urlencoded: { username, password } });
     tokenStore.set(res.access_token);
-    if (USE_SESSION_CACHE) sessionStorage.setItem('_at', res.access_token);
     setUser(res.user);
     return res.user;
   };
@@ -94,7 +71,6 @@ export function AuthProvider({ children }) {
       // Even if the request fails, clear local state so the UI reflects logout.
     }
     tokenStore.clear();
-    if (USE_SESSION_CACHE) sessionStorage.removeItem('_at');
     clearStack();
     setUser(null);
   };

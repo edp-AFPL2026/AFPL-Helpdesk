@@ -83,7 +83,8 @@ function Tab({ tab, active, onClick }) {
       onClick={() => onClick(tab.key)}
       style={{
         display: 'flex', alignItems: 'center', gap: 6,
-        padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer',
+        padding: '10px 14px', background: 'none', cursor: 'pointer',
+        borderTop: 'none', borderLeft: 'none', borderRight: 'none',
         fontWeight: isActive ? 700 : 500, fontSize: '.92rem', whiteSpace: 'nowrap',
         color: isActive ? 'var(--primary, #3a609c)' : 'var(--muted)',
         borderBottom: isActive ? '3px solid var(--primary, #3a609c)' : '3px solid transparent',

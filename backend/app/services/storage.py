@@ -236,12 +236,26 @@ def upload_attachment(upload: UploadFile, department: str | None = None, usernam
     return store_file(data, upload.content_type, upload.filename or "file", department, username, label)
 
 
+def _validate_pdf(data: bytes) -> None:
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(400, "This file is not a valid PDF")
+    try:
+        import fitz  # PyMuPDF
+        doc = fitz.open(stream=data, filetype="pdf")
+        if doc.page_count < 1:
+            raise HTTPException(400, "The PDF has no pages")
+        doc.close()
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(400, "This file is not a valid PDF")
+
+
 def _store_in_folders(data: bytes, content_type: str, filename: str, folders: tuple[str, ...], label: str = "") -> dict:
     """Shared by store_file() and upload_amc_bill(): validates, compresses, and writes under the given folder path."""
     base = Path(filename or "file").stem[:80] or "file"
     if content_type == "application/pdf":
-        if not data.startswith(b"%PDF"):
-            raise HTTPException(400, "This file is not a valid PDF")
+        _validate_pdf(data)
         content_type, ext, filename = "application/pdf", "pdf", f"{base}.pdf"
     else:
         data = compress_image(data)
