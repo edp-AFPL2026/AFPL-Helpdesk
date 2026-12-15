@@ -241,7 +241,7 @@ textarea { min-height: 110px; resize: vertical; }
    DANGER / OK         - solid red / green, reserved for destructive and confirming acts.
    All of them are inline-flex so an icon + label always sit dead-centre, and share one height rhythm
    with the inputs (38px) so a toolbar of mixed controls lines up on a single baseline. */
-button, .btn { background: linear-gradient(180deg, #4169a8, var(--primary) 55%, #37598f); background-color: var(--primary); color: #fff; border: 0; border-radius: 8px; padding: 8px 16px; min-height: 38px; font: inherit; font-weight: 600; line-height: 1.2; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(29, 48, 79, .25), inset 0 1px 0 rgba(255,255,255,.12); transition: background .12s ease, box-shadow .12s ease, transform .06s ease, border-color .12s ease, color .12s ease; }
+button, .btn { background: linear-gradient(180deg, #4169a8, var(--primary) 55%, #37598f); background-color: var(--primary); color: #fff; border: 0; border-radius: 8px; padding: 8px 16px; min-height: 38px; font: inherit; font-weight: 600; line-height: 1.2; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; box-shadow: 0 1px 2px rgba(29, 48, 79, .25), inset 0 1px 0 rgba(255,255,255,.12); transition: background .12s ease, box-shadow .12s ease, transform .06s ease, border-color .12s ease, color .12s ease; }
 button:hover, .btn:hover { background: linear-gradient(180deg, #3a5f9b, var(--primary-dark) 60%, #27436f); text-decoration: none; box-shadow: 0 3px 8px rgba(29, 48, 79, .3), inset 0 1px 0 rgba(255,255,255,.1); }
 button:active:not(:disabled), .btn:active { transform: translateY(1px); box-shadow: 0 1px 2px rgba(29, 48, 79, .25); }
 button:focus-visible, .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -726,6 +726,11 @@ tr:hover td { background: #eff5fd; }
 /* override .ml-actions button flex/height for the toggle */
 .ml-actions .ml-sw { flex: 0 0 38px; height: 22px; margin-left: auto; }
 @media (max-width: 700px) { .ml-list { grid-template-columns: 1fr; } .ml-facts { display: none; } .ml-count { margin-left: 0; } }
+@media (max-width: 540px) {
+  .ml-actions { flex-wrap: wrap; overflow: visible; }
+  .ml-actions button { flex: 1 1 calc(50% - 5px); }
+  .ml-actions button.danger { flex: 1 1 calc(50% - 5px); padding: 0 6px; }
+}
 @media (prefers-reduced-motion: reduce) { .ml-sw, .ml-sw::after { transition: none; } }
 
 /* on / off switch */
@@ -1440,7 +1445,8 @@ tr:hover td { background: #eff5fd; }
 .dash-stat-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
 .dash-stat-row .grid4 { display: contents; }
 @media (max-width: 1100px) { .dash-stat-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 340px) { .dash-stat-row { grid-template-columns: 1fr; } }
+@media (max-width: 640px)  { .dash-stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .stat span { letter-spacing: 0; font-size: .7rem; } }
+@media (max-width: 340px)  { .dash-stat-row { grid-template-columns: 1fr; } }
 
 /* Circular progress ring */
 .stat-ring {

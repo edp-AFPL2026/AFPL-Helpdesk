@@ -316,7 +316,7 @@ function KindCard({ kind, label, color, segregate }) {
       <Success message={msg.ok} />
 
       {/* ── Table ── */}
-      <div style={{ flex: 1, overflowY: 'auto', maxHeight: 320 }}>
+      <div style={{ flex: 1, overflowY: 'auto', overflowX: 'auto', maxHeight: 320 }}>
         {loading && !data ? (
           <Loading />
         ) : list.length === 0 ? (
@@ -453,7 +453,7 @@ function ITBrandCard() {
       <ErrorBox error={error || msg.error} />
       <Success message={msg.ok} />
 
-      <div style={{ flex: 1, overflowY: 'auto', maxHeight: 320 }}>
+      <div style={{ flex: 1, overflowY: 'auto', overflowX: 'auto', maxHeight: 320 }}>
         {loading && !data ? <Loading /> : list.length === 0 ? (
           <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
             {q ? `No match for "${q}"` : 'No brands yet — add one above'}
