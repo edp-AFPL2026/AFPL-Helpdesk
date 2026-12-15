@@ -862,6 +862,7 @@ def all_tickets(
     category: str | None = None,
     priority: Priority | None = None,
     support_id: int | None = None,
+    raised_by_id: int | None = Query(None, description="Narrow to tickets raised by this person (Tickets by person panel)"),
     unassigned: bool = False,
     overdue: bool = False,
     date_from: date | None = None,
@@ -890,6 +891,8 @@ def all_tickets(
         stmt = stmt.where(Ticket.priority == priority.value)
     if support_id:
         stmt = stmt.where(Ticket.assigned_to_id == support_id)
+    if raised_by_id:
+        stmt = stmt.where(Ticket.raised_by_id == raised_by_id)
     if unassigned:
         stmt = stmt.where(Ticket.assigned_to_id.is_(None))
     if overdue:

@@ -382,8 +382,8 @@ function DepartmentPeoplePanel() {
             counters={person[personView]}
             onSliceClick={(status) => navigate(
               personView === 'assigned'
-                ? `/department-complaints?status=${encodeURIComponent(status)}&support_id=${person.person.id}`
-                : `/department-tickets?status=${encodeURIComponent(status)}&raised_by_id=${person.person.id}`
+                ? `/department-complaints?status=${encodeURIComponent(status)}&support_id=${person.person.id}&all_time=1`
+                : `/department-tickets?status=${encodeURIComponent(status)}&raised_by_id=${person.person.id}&all_time=1`
             )}
           />
         </>

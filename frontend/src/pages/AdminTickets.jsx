@@ -21,7 +21,7 @@ export default function AdminTickets() {
     overdue: params.get('overdue') === '1',
     date_from: '',
     date_to: '',
-    all_time: false,
+    all_time: params.get('all_time') === '1',
     q: '',
   });
   const [offset, setOffset] = useState(0);

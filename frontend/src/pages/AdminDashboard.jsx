@@ -438,8 +438,8 @@ export default function AdminDashboard() {
                   <StatusPie
                     counters={person[personView]}
                     onSliceClick={personView === 'assigned'
-                      ? (status) => navigate(`/admin/tickets?status=${encodeURIComponent(status)}&support_id=${person.person.id}`)
-                      : (status) => navigate(`/admin/tickets?status=${encodeURIComponent(status)}&raised_by_id=${person.person.id}`)}
+                      ? (status) => navigate(`/admin/tickets?status=${encodeURIComponent(status)}&support_id=${person.person.id}&all_time=1`)
+                      : (status) => navigate(`/admin/tickets?status=${encodeURIComponent(status)}&raised_by_id=${person.person.id}&all_time=1`)}
                   />
                 </>
               )}
