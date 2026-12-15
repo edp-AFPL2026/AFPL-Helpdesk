@@ -32,50 +32,32 @@ export default function SupportDashboard() {
       <NoticeBanner />
 
       {/* Top-level mode switcher */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 20, borderBottom: '2px solid var(--border)', paddingBottom: 0 }}>
-        <button
-          type="button"
-          onClick={() => setMode('support')}
-          style={{
-            padding: '10px 22px', border: 'none', background: 'none', cursor: 'pointer',
-            fontWeight: mode === 'support' ? 700 : 500,
-            fontSize: '1rem',
-            color: mode === 'support' ? 'var(--primary, #3a609c)' : 'var(--muted)',
-            borderBottom: mode === 'support' ? '3px solid var(--primary, #3a609c)' : '3px solid transparent',
-            marginBottom: -2,
-            transition: 'all .15s',
-          }}
-        >
-          🛠️ Support Tickets
-          <span style={{
-            marginLeft: 8, fontSize: '.75rem', fontWeight: 700,
-            background: mode === 'support' ? 'var(--primary, #3a609c)' : 'rgba(0,0,0,.08)',
-            color: mode === 'support' ? '#fff' : 'var(--muted)',
-            borderRadius: 20, padding: '1px 7px',
-          }}>Assigned to me</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMode('mine')}
-          style={{
-            padding: '10px 22px', border: 'none', background: 'none', cursor: 'pointer',
-            fontWeight: mode === 'mine' ? 700 : 500,
-            fontSize: '1rem',
-            color: mode === 'mine' ? 'var(--primary, #3a609c)' : 'var(--muted)',
-            borderBottom: mode === 'mine' ? '3px solid var(--primary, #3a609c)' : '3px solid transparent',
-            marginBottom: -2,
-            transition: 'all .15s',
-          }}
-        >
-          🎫 My Tickets
-          <span style={{
-            marginLeft: 8, fontSize: '.75rem', fontWeight: 700,
-            background: mode === 'mine' ? 'var(--primary, #3a609c)' : 'rgba(0,0,0,.08)',
-            color: mode === 'mine' ? '#fff' : 'var(--muted)',
-            borderRadius: 20, padding: '1px 7px',
-          }}>Raised by me</span>
-        </button>
+      <div style={{ display: 'flex', gap: 0, marginBottom: 20, borderBottom: '2px solid var(--border)', overflowX: 'auto' }}>
+        {[
+          { key: 'support', emoji: '🛠️', label: 'Support Tickets', badge: 'Assigned to me' },
+          { key: 'mine',    emoji: '🎫', label: 'My Tickets',       badge: 'Raised by me' },
+        ].map(({ key, emoji, label, badge }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setMode(key)}
+            style={{
+              padding: '10px 16px', border: 'none', background: 'none', cursor: 'pointer',
+              fontWeight: mode === key ? 700 : 500, fontSize: '.95rem', whiteSpace: 'nowrap',
+              color: mode === key ? 'var(--primary, #3a609c)' : 'var(--muted)',
+              borderBottom: mode === key ? '3px solid var(--primary, #3a609c)' : '3px solid transparent',
+              marginBottom: -2, transition: 'all .15s', display: 'flex', alignItems: 'center', gap: 6,
+            }}
+          >
+            {emoji} {label}
+            <span style={{
+              fontSize: '.72rem', fontWeight: 700,
+              background: mode === key ? 'var(--primary, #3a609c)' : 'rgba(0,0,0,.08)',
+              color: mode === key ? '#fff' : 'var(--muted)',
+              borderRadius: 20, padding: '1px 7px', whiteSpace: 'nowrap',
+            }}>{badge}</span>
+          </button>
+        ))}
       </div>
 
       {/* Content — remount on switch so each has its own state */}
