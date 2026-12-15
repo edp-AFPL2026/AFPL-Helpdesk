@@ -119,7 +119,7 @@ function CreateUser({ notify }) {
   });
 
   const needsCategories = userType === 'support' || userType === 'hod_support';
-  const showPerms = userType !== 'support';
+  const showPerms = true;
 
   const create = async (e) => {
     e.preventDefault();
@@ -258,7 +258,7 @@ function CreateUser({ notify }) {
           </div>
         )}
 
-        {/* Permissions — hidden for pure support accounts */}
+        {/* Permissions */}
         {showPerms && (
           <>
             {/* reuse the same PermRow style inline */}

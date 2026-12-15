@@ -414,7 +414,8 @@ def approve_ticket(
         notify(db, assignee.id, f"New ticket {t.code} assigned to you", f"{t.raised_by_name}: {t.title}",
                f"/tickets/{t.id}", actor_id=user.id)
         bg.add_task(mail.notify_ticket_assigned, assignee.email, assignee.name, t.code, t.title, t.priority,
-                    user.name, user.email, user.department, t.category, t.description, [],
+                    t.raised_by_name, raiser.email if raiser else "", t.department or "",
+                    t.category, t.description, [],
                     thread_key=f"{t.code}-assignee")
     else:
         admin_ids_emails = db.scalars(select(User.email).where(User.role == "admin", User.account_status == "approved")).all()

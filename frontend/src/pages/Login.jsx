@@ -195,12 +195,6 @@ export default function Login() {
           )}
         </button>
 
-        <div className="lg-help">
-          <Icon name="info" size={16} />
-          <span>
-            No account or forgot your password? Contact the <b>IT admin</b> at the IT desk or raise a request at extension&nbsp;<b>201</b>.
-          </span>
-        </div>
       </form>
     </AuthLayout>
   );
