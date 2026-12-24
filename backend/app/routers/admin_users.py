@@ -266,6 +266,7 @@ def change_role(
                         from_user_id=user.id, from_user_name=user.name,
                         to_user_id=target.id, to_user_name=target.name,
                         by_user_id=admin.id, by_user_name=admin.name,
+                        note=f"{user.name} was a Support user — auto-reassigned on role change",
                     ))
                     reassigned += 1
                     bg.add_task(

@@ -47,8 +47,13 @@ def can_access(db: Session, user: User, t: Ticket) -> bool:
     alone is not enough here). Admin: everything."""
     if user.role == "admin" or t.raised_by_id == user.id:
         return True
-    if is_support_staff(user) and (t.assigned_to_id == user.id or (t.assigned_to_id is None and t.category in user.sub_types)):
+    if is_support_staff(user) and t.assigned_to_id == user.id:
         return True
+    if is_support_staff(user) and t.assigned_to_id is None:
+        # Can pick up any unassigned ticket whose category belongs to their department
+        cat_dept = db.scalar(select(Category.department).where(func.lower(Category.name) == t.category.lower()))
+        if (cat_dept or "").strip().lower() == (user.department or "").strip().lower():
+            return True
     if user.role == "hod":
         dept = (user.department or "").strip().lower()
         if (t.department or "").strip().lower() == dept:
@@ -695,6 +700,7 @@ def download_report(
 @router.get("/mine", response_model=TicketPage)
 def my_tickets(
     status: TicketStatus | None = None,
+    priority: Priority | None = None,
     category: str | None = Query(None, max_length=80),
     overdue: bool = False,
     date_from: date | None = None,
@@ -718,6 +724,8 @@ def my_tickets(
     stmt = select(Ticket).where(Ticket.raised_by_id == user.id, Ticket.is_archived.is_(False))
     if status:
         stmt = stmt.where(Ticket.status == status.value)
+    if priority:
+        stmt = stmt.where(Ticket.priority == priority.value)
     if category:
         stmt = stmt.where(Ticket.category == category)
     if overdue:
@@ -775,6 +783,7 @@ def assigned_tickets(
 @router.get("/department", response_model=TicketPage)
 def department_tickets(
     status: TicketStatus | None = None,
+    priority: Priority | None = None,
     category: str | None = Query(None, max_length=80),
     overdue: bool = False,
     date_from: date | None = None,
@@ -801,6 +810,8 @@ def department_tickets(
     )
     if status:
         stmt = stmt.where(Ticket.status == status.value)
+    if priority:
+        stmt = stmt.where(Ticket.priority == priority.value)
     if category:
         stmt = stmt.where(Ticket.category == category)
     if overdue:
@@ -817,7 +828,9 @@ def department_tickets(
 @router.get("/department-support", response_model=TicketPage)
 def department_support_tickets(
     status: TicketStatus | None = None,
+    priority: Priority | None = None,
     category: str | None = Query(None, max_length=80),
+    department: str | None = Query(None, max_length=120),
     overdue: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -843,8 +856,12 @@ def department_support_tickets(
     stmt = select(Ticket).where(Ticket.category.in_(dept_categories), Ticket.is_archived.is_(False))
     if status:
         stmt = stmt.where(Ticket.status == status.value)
+    if priority:
+        stmt = stmt.where(Ticket.priority == priority.value)
     if category:
         stmt = stmt.where(Ticket.category == category)
+    if department:
+        stmt = stmt.where(func.lower(Ticket.department) == department.strip().lower())
     if overdue:
         stmt = stmt.where(_is_overdue_cond(today))
     if support_id:
@@ -1065,24 +1082,18 @@ def _category_department(db: Session, category: str) -> str:
 
 
 def _can_manage_ticket_reassignment(db: Session, actor: User, t: Ticket) -> bool:
-    """Whether `actor` (a non-admin) may reassign this ticket at all. A plain support member is limited to
-    their own personal categories. A Department-Support-HOD instead gets authority over every ticket routed
-    to their whole department (not just their own personal sub_types) - they oversee the team's queue (see
-    /department-support), so they can route any of it, including a ticket someone else already holds."""
-    if actor.role == "hod" and actor.is_support:
-        return _category_department(db, t.category).strip().lower() == (actor.department or "").strip().lower()
-    return t.category in actor.sub_types
+    """Whether `actor` (a non-admin) may reassign this ticket at all. Any support-capable member can
+    reassign tickets whose category belongs to their department — sub-types are not checked."""
+    ticket_dept = _category_department(db, t.category).strip().lower()
+    return ticket_dept == (actor.department or "").strip().lower()
 
 
 def _department_team(db: Session, department: str) -> list[User]:
-    """Every support-capable, approved member who handles at least one category belonging to `department`
-    - a Department-Support-HOD's whole team, not just whoever happens to hold one particular category."""
+    """Every support-capable, approved member in `department` — the full team, not filtered by sub-types."""
     dept = (department or "").strip().lower()
     return db.scalars(
         select(User)
-        .join(UserSubType, UserSubType.user_id == User.id)
-        .join(Category, func.lower(Category.name) == func.lower(UserSubType.name))
-        .where(SUPPORT_CAPABLE, User.account_status == "approved", func.lower(Category.department) == dept)
+        .where(SUPPORT_CAPABLE, User.account_status == "approved", func.lower(User.department) == dept)
         .order_by(User.name)
     ).unique().all()
 
@@ -1098,18 +1109,9 @@ def reassign_options(
     their oversight (see /department-support) is not limited to their own personal categories. Either way,
     includes the actor themselves, so they can pick up an unassigned (or reassigned) ticket for themselves."""
     t = get_ticket(db, ticket_id, actor)
-    is_dept_hod = actor.role == "hod" and actor.is_support
     if actor.role != "admin" and not _can_manage_ticket_reassignment(db, actor, t):
-        raise HTTPException(403, "You can only reassign tickets in your own support category")
-    if is_dept_hod:
-        team = _department_team(db, actor.department)
-    else:
-        team = db.scalars(
-            select(User)
-            .join(UserSubType, UserSubType.user_id == User.id)
-            .where(SUPPORT_CAPABLE, User.account_status == "approved", UserSubType.name == t.category)
-            .order_by(User.name)
-        ).unique().all()
+        raise HTTPException(403, "You can only reassign tickets in your own department's support team")
+    team = _department_team(db, actor.department)
     counts = open_ticket_counts(db, [m.id for m in team])
     return [
         AssignmentRow(
@@ -1141,20 +1143,16 @@ def reassign(
     is_dept_hod = actor.role == "hod" and actor.is_support
     if actor.role != "admin":
         if not _can_manage_ticket_reassignment(db, actor, t):
-            raise HTTPException(403, "You can only reassign tickets in your own support category")
+            raise HTTPException(403, "You can only reassign tickets in your own department's support team")
         if not is_dept_hod and t.assigned_to_id not in (None, actor.id):
             raise HTTPException(403, "Only the current assignee, or an admin, can reassign this ticket")
 
     target = db.get(User, data.to_user_id)
     if not target or not is_support_staff(target) or target.account_status != "approved":
         raise HTTPException(400, "Target must be an active support member")
-    if is_dept_hod:
-        # Delegating within their own department's team, not necessarily this exact category - same
-        # roster as /reassign-options.
+    if actor.role != "admin":
         if not any(m.id == target.id for m in _department_team(db, actor.department)):
             raise HTTPException(400, "Target must be on your department's support team")
-    elif actor.role != "admin" and t.category not in target.sub_types:
-        raise HTTPException(400, "Target must cover the same category as this ticket")
     if t.assigned_to_id == target.id:
         raise HTTPException(400, "Ticket is already assigned to this person")
 

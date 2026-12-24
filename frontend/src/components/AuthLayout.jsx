@@ -2,6 +2,8 @@ import { useState } from 'react';
 import logo from '../assets/logo.png';
 import Icon from './icons.jsx';
 
+const logoSrc = '/api/settings/logo';
+
 export const COMPANY = 'Aakar Foundry Pvt. Ltd.';
 
 // What the left panel sells, in one glance: three things this app actually does, each with a plain
@@ -26,7 +28,7 @@ export default function AuthLayout({ children }) {
 
           <div className="lg-side-top">
             <div className="lg-brand">
-              <span className="lg-badge"><img src={logo} alt="Aakar Foundry" /></span>
+              <span className="lg-badge"><img src={logoSrc} alt="Aakar Foundry" onError={(e) => { e.target.onerror = null; e.target.src = logo; }} /></span>
               <span className="lg-brand-text">
                 <b>Aakar Foundry Pvt. Ltd.</b>
                 <span>IT Helpdesk</span>

@@ -139,6 +139,9 @@ def _overdue_timeline(db: Session, conds, granularity: "Granularity", date_from:
 def my_dashboard(
     date_from: date | None = None,
     date_to: date | None = None,
+    priority: Priority | None = None,
+    category: str | None = Query(None, max_length=80),
+    department: str | None = Query(None, max_length=120),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -153,6 +156,12 @@ def my_dashboard(
         conds.append(Ticket.created_at >= _start(date_from))
     if date_to:
         conds.append(Ticket.created_at <= _end(date_to))
+    if priority:
+        conds.append(Ticket.priority == priority.value)
+    if category:
+        conds.append(Ticket.category == category)
+    if department:
+        conds.append(func.lower(Ticket.department) == department.strip().lower())
     return MyDashboard(counters=_counters(db, conds), by_category=_category_stats(db, conds, include_empty=False))
 
 
@@ -161,6 +170,8 @@ def my_dashboard(
 def department_dashboard(
     date_from: date | None = None,
     date_to: date | None = None,
+    priority: Priority | None = None,
+    category: str | None = Query(None, max_length=80),
     db: Session = Depends(get_db),
     user: User = Depends(require_hod),
 ):
@@ -175,6 +186,10 @@ def department_dashboard(
         conds.append(Ticket.created_at >= _start(date_from))
     if date_to:
         conds.append(Ticket.created_at <= _end(date_to))
+    if priority:
+        conds.append(Ticket.priority == priority.value)
+    if category:
+        conds.append(Ticket.category == category)
     return MyDashboard(counters=_counters(db, conds), by_category=_category_stats(db, conds, include_empty=False))
 
 
@@ -183,11 +198,17 @@ def department_overdue_timeline(
     granularity: Granularity = Granularity.day,
     date_from: date | None = None,
     date_to: date | None = None,
+    priority: Priority | None = None,
+    category: str | None = Query(None, max_length=80),
     db: Session = Depends(get_db),
     user: User = Depends(require_hod),
 ):
     """The HOD's own department's overdue trend: complaints overdue in their department, per day / week / month."""
     conds = [Ticket.is_archived.is_(False), func.lower(Ticket.department) == (user.department or "").strip().lower()]
+    if priority:
+        conds.append(Ticket.priority == priority.value)
+    if category:
+        conds.append(Ticket.category == category)
     return _overdue_timeline(db, conds, granularity, date_from, date_to)
 
 
@@ -195,6 +216,9 @@ def department_overdue_timeline(
 def department_support_dashboard(
     date_from: date | None = None,
     date_to: date | None = None,
+    priority: Priority | None = None,
+    category: str | None = Query(None, max_length=80),
+    department: str | None = Query(None, max_length=120),
     db: Session = Depends(get_db),
     user: User = Depends(require_hod),
 ):
@@ -211,6 +235,12 @@ def department_support_dashboard(
         conds.append(Ticket.created_at >= _start(date_from))
     if date_to:
         conds.append(Ticket.created_at <= _end(date_to))
+    if priority:
+        conds.append(Ticket.priority == priority.value)
+    if category:
+        conds.append(Ticket.category == category)
+    if department:
+        conds.append(func.lower(Ticket.department) == department.strip().lower())
     return MyDashboard(counters=_counters(db, conds), by_category=_category_stats(db, conds, include_empty=False))
 
 
@@ -219,6 +249,9 @@ def department_support_overdue_timeline(
     granularity: Granularity = Granularity.day,
     date_from: date | None = None,
     date_to: date | None = None,
+    priority: Priority | None = None,
+    category: str | None = Query(None, max_length=80),
+    department: str | None = Query(None, max_length=120),
     db: Session = Depends(get_db),
     user: User = Depends(require_hod),
 ):
@@ -226,6 +259,12 @@ def department_support_overdue_timeline(
     dept = (user.department or "").strip().lower()
     dept_categories = select(Category.name).where(func.lower(Category.department) == dept)
     conds = [Ticket.is_archived.is_(False), Ticket.category.in_(dept_categories)]
+    if priority:
+        conds.append(Ticket.priority == priority.value)
+    if category:
+        conds.append(Ticket.category == category)
+    if department:
+        conds.append(func.lower(Ticket.department) == department.strip().lower())
     return _overdue_timeline(db, conds, granularity, date_from, date_to)
 
 
@@ -237,9 +276,8 @@ def department_people(db: Session = Depends(get_db), user: User = Depends(requir
     member yet - the panel hides itself in that case on the frontend."""
     dept = (user.department or "").strip().lower()
     team = db.scalars(
-        select(User).join(UserSubType, UserSubType.user_id == User.id)
-        .join(Category, func.lower(Category.name) == func.lower(UserSubType.name))
-        .where(SUPPORT_CAPABLE, User.account_status == "approved", func.lower(Category.department) == dept)
+        select(User)
+        .where(SUPPORT_CAPABLE, User.account_status == "approved", func.lower(User.department) == dept)
         .order_by(User.name)
     ).unique().all()
     team_ids = {p.id for p in team}

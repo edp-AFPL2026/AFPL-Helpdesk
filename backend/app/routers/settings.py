@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app import brand
 from app.database import get_db
 from app.deps import get_current_user, require_admin
 from app.models import User
@@ -9,6 +11,9 @@ from app.services import audit
 from app.services.app_settings import RANGES, REMOTE_TOOLS, all_values, set_value
 
 router = APIRouter(prefix="/api/settings", tags=["Settings"])
+
+_LOGO_MIME = {"image/png", "image/jpeg", "image/webp", "image/svg+xml"}
+_LOGO_MAX_MB = 2
 
 
 class SettingsOut(BaseModel):
@@ -20,6 +25,7 @@ class SettingsOut(BaseModel):
     email_to_ticket: bool
     remote_tool: str
     reopen_window_days: int
+    logo_url: str | None = None
 
 
 class SettingsIn(BaseModel):
@@ -33,9 +39,37 @@ class SettingsIn(BaseModel):
     reopen_window_days: int | None = None
 
 
+def _logo_url() -> str | None:
+    if not brand.LOGO_PATH.exists():
+        return None
+    mtime = int(brand.LOGO_PATH.stat().st_mtime)
+    return f"/api/settings/logo?v={mtime}"
+
+
+@router.get("/logo")
+def get_logo():
+    if not brand.LOGO_PATH.exists():
+        raise HTTPException(404, "No logo uploaded")
+    return FileResponse(str(brand.LOGO_PATH), media_type="image/png")
+
+
+@router.post("/logo")
+def upload_logo(file: UploadFile, _: User = Depends(require_admin)):
+    if file.content_type not in _LOGO_MIME:
+        raise HTTPException(400, "Only PNG, JPEG, WebP or SVG images are accepted")
+    data = file.file.read(_LOGO_MAX_MB * 1024 * 1024 + 1)
+    if len(data) > _LOGO_MAX_MB * 1024 * 1024:
+        raise HTTPException(413, f"Logo must be under {_LOGO_MAX_MB} MB")
+    if not data:
+        raise HTTPException(400, "File is empty")
+    brand.LOGO_PATH.parent.mkdir(parents=True, exist_ok=True)
+    brand.LOGO_PATH.write_bytes(data)
+    return {"logo_url": _logo_url()}
+
+
 @router.get("", response_model=SettingsOut)
 def read_settings(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    return SettingsOut(**all_values(db))
+    return SettingsOut(**all_values(db), logo_url=_logo_url())
 
 
 @router.put("", response_model=SettingsOut)
@@ -48,4 +82,4 @@ def update_settings(data: SettingsIn, db: Session = Depends(get_db), admin: User
         set_value(db, key, value)
         audit.log(db, admin, "setting_changed", f"{key} = {value}")
     db.commit()
-    return SettingsOut(**all_values(db))
+    return SettingsOut(**all_values(db), logo_url=_logo_url())

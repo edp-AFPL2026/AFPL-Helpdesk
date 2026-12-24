@@ -369,6 +369,7 @@ class ReassignmentOut(ORM):
     from_user_name: str | None
     to_user_name: str
     by_user_name: str
+    note: str | None = None
     created_at: datetime
 
 

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../api.js';
 import { ErrorBox, Success, useSettings } from '../components/ui.jsx';
 import Select from '../components/Select.jsx';
+import defaultLogo from '../assets/logo.png';
 
 function Switch({ on, onClick, disabled }) {
   return (
@@ -24,12 +25,87 @@ function Row({ title, children, control }) {
   );
 }
 
+function LogoUpload({ currentUrl, onUploaded }) {
+  const inputRef = useRef(null);
+  const [preview, setPreview] = useState(null);
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState({ ok: '', error: '' });
+
+  const onPick = (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    setFile(f);
+    setPreview(URL.createObjectURL(f));
+    setMsg({ ok: '', error: '' });
+  };
+
+  const upload = async () => {
+    if (!file) return;
+    setBusy(true);
+    setMsg({ ok: '', error: '' });
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const data = await api('/api/settings/logo', { method: 'POST', form });
+      setMsg({ ok: 'Logo updated — it now appears everywhere in the portal.', error: '' });
+      setFile(null);
+      setPreview(null);
+      window.dispatchEvent(new Event('settings-changed'));
+      onUploaded?.(data.logo_url);
+    } catch (e) {
+      setMsg({ ok: '', error: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const displaySrc = preview || currentUrl || defaultLogo;
+
+  return (
+    <div>
+      {msg.error && <ErrorBox error={msg.error} />}
+      {msg.ok && <Success message={msg.ok} />}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
+        <div style={{
+          width: 120, height: 80, border: '2px dashed var(--border)', borderRadius: 8,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface)',
+          overflow: 'hidden', flexShrink: 0,
+        }}>
+          <img
+            src={displaySrc}
+            alt="Company logo"
+            onError={(e) => { e.target.onerror = null; e.target.src = defaultLogo; }}
+            style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+          />
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style={{ display: 'none' }} onChange={onPick} />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="secondary sm" onClick={() => inputRef.current?.click()}>
+              Choose image
+            </button>
+            {file && (
+              <button type="button" className="sm" disabled={busy} onClick={upload}>
+                {busy ? 'Uploading…' : 'Save logo'}
+              </button>
+            )}
+          </div>
+          <span className="muted small">PNG, JPEG, WebP or SVG · max 2 MB · recommended: square, min 128 × 128 px</span>
+          {file && <span className="muted small" style={{ color: 'var(--primary)' }}>Selected: {file.name}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminSettings() {
-  const { settings, loaded } = useSettings();
+  const { settings, loaded, logoUrl } = useSettings();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ ok: '', error: '' });
   const [days, setDays] = useState('');
   const [reopenDays, setReopenDays] = useState('');
+  const [currentLogoUrl, setCurrentLogoUrl] = useState(null);
 
   const save = async (patch, ok) => {
     setBusy(true);
@@ -57,6 +133,23 @@ export default function AdminSettings() {
       </div>
       <ErrorBox error={msg.error} />
       <Success message={msg.ok} />
+
+      <div className="card">
+        <h2>Branding</h2>
+        <div className="setting-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 16 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Company logo</h3>
+            <div className="muted small" style={{ maxWidth: 580, marginTop: 4 }}>
+              Shown in the sidebar, mobile header, login page, PDFs and email notifications. Upload a new image to replace it everywhere instantly.
+            </div>
+          </div>
+          <LogoUpload
+            currentUrl={currentLogoUrl ?? logoUrl}
+            onUploaded={(url) => setCurrentLogoUrl(url)}
+          />
+        </div>
+      </div>
+
       {loaded && (
         <>
           <div className="card">

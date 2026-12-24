@@ -379,6 +379,7 @@ class TicketReassignment(Base):
     to_user_name: Mapped[str] = mapped_column(String(120))
     by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     by_user_name: Mapped[str] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

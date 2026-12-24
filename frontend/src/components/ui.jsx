@@ -330,7 +330,7 @@ export function useSettings() {
     window.addEventListener('settings-changed', reload);
     return () => window.removeEventListener('settings-changed', reload);
   }, [reload]);
-  return { settings: data, hallManagement: data ? data.hall_management : false, loaded: !!data, reload };
+  return { settings: data, hallManagement: data ? data.hall_management : false, loaded: !!data, reload, logoUrl: data?.logo_url ?? null };
 }
 
 /** Triggers a browser download for an already-fetched blob (e.g. a template file or an export). */

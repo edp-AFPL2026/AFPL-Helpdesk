@@ -380,7 +380,8 @@ export default function Layout() {
   const [open, setOpen] = useState(false);
   const counts = useNavCounts();
   const [rail, toggleRail] = useRail();
-  const { hallManagement } = useSettings();
+  const { hallManagement, settings } = useSettings();
+  const logoSrc = settings?.logo_url || logo;
 
   // Re-fetch the current user on every navigation so permission changes by admin take effect
   // immediately without requiring a full page reload.
@@ -398,7 +399,7 @@ export default function Layout() {
         <button className="menu-btn" onClick={() => setOpen(true)} aria-label="Open menu">
           <Icon name="menu" size={22} />
         </button>
-        <img src={logo} alt="Aakar Foundry" />
+        <img src={logoSrc} alt="Aakar Foundry" />
         <GlobalSearch />
         <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
           <NotificationBell />
@@ -408,7 +409,7 @@ export default function Layout() {
 
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation">
         <Link to={homePathFor(user.role)} className="brand" onClick={() => setOpen(false)}>
-          <img src={logo} alt="Aakar Foundry" />
+          <img src={logoSrc} alt="Aakar Foundry" />
           <div className="brand-text">
             <b>Aakar Foundry Pvt. Ltd.</b>
             <span>IT Helpdesk</span>

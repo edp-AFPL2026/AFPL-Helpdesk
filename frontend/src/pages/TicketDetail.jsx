@@ -308,6 +308,7 @@ export default function TicketDetail() {
         <>
           Reassigned from <b>{r.from_user_name || 'Unassigned'}</b> to <b>{r.to_user_name}</b>{' '}
           <span className="muted">by {r.by_user_name}</span>
+          {r.note && <span className="muted" style={{ display: 'block', fontSize: '0.82em', marginTop: 2 }}>{r.note}</span>}
         </>
       ),
     })),
