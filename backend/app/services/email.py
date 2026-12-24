@@ -24,12 +24,16 @@ Threading (one growing email for a ticket's lifecycle instead of a new one each 
   (file attached, status changed, closed, ...) is described in the body, where it is free to vary.
 """
 import base64
+import io
 import json
 import logging
 import re
 import urllib.request
 from email.utils import make_msgid
+from functools import lru_cache
 from html import escape
+
+from PIL import Image
 
 from app import brand
 from app.config import settings
@@ -65,8 +69,30 @@ def _wrap(body_html: str) -> str:
     </div>"""
 
 
+_EMAIL_LOGO_HEIGHT = 96  # 2x the 48px it is shown at, so it stays sharp on high-DPI screens
+
+
+@lru_cache(maxsize=4)
+def _email_logo_b64(mtime: float) -> str | None:
+    """A small PNG copy of the logo for the email header. Gmail shows an inline image as a separate
+    "logo.png" attachment when it is large or its bytes don't match image/png, so never send the raw file."""
+    try:
+        img = Image.open(brand.LOGO_PATH)
+        img.load()
+        img = img.convert("RGBA")
+        img.thumbnail((_EMAIL_LOGO_HEIGHT * 6, _EMAIL_LOGO_HEIGHT))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG", optimize=True)
+        return base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        log.warning("Could not prepare the logo for email; sending without it", exc_info=True)
+        return None
+
+
 def _logo_b64() -> str | None:
-    return base64.b64encode(brand.LOGO_PATH.read_bytes()).decode() if brand.LOGO_PATH.exists() else None
+    if not brand.LOGO_PATH.exists():
+        return None
+    return _email_logo_b64(brand.LOGO_PATH.stat().st_mtime)
 
 
 def _send_appscript(

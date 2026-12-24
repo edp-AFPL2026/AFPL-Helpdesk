@@ -1,5 +1,8 @@
+import io
+
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from PIL import Image
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -12,8 +15,9 @@ from app.services.app_settings import RANGES, REMOTE_TOOLS, all_values, set_valu
 
 router = APIRouter(prefix="/api/settings", tags=["Settings"])
 
-_LOGO_MIME = {"image/png", "image/jpeg", "image/webp", "image/svg+xml"}
+_LOGO_MIME = {"image/png", "image/jpeg", "image/webp"}
 _LOGO_MAX_MB = 2
+_LOGO_MAX_PX = 600
 
 
 class SettingsOut(BaseModel):
@@ -56,14 +60,23 @@ def get_logo():
 @router.post("/logo")
 def upload_logo(file: UploadFile, _: User = Depends(require_admin)):
     if file.content_type not in _LOGO_MIME:
-        raise HTTPException(400, "Only PNG, JPEG, WebP or SVG images are accepted")
+        raise HTTPException(400, "Only PNG, JPEG or WebP images are accepted")
     data = file.file.read(_LOGO_MAX_MB * 1024 * 1024 + 1)
     if len(data) > _LOGO_MAX_MB * 1024 * 1024:
         raise HTTPException(413, f"Logo must be under {_LOGO_MAX_MB} MB")
     if not data:
         raise HTTPException(400, "File is empty")
+    # Always store a real, reasonably sized PNG: the file is served and emailed as image/png, and a
+    # mislabelled or oversized image makes Gmail list it as a "logo.png" attachment.
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception:
+        raise HTTPException(400, "This file is not a valid image")
+    img = img.convert("RGBA")
+    img.thumbnail((_LOGO_MAX_PX, _LOGO_MAX_PX))
     brand.LOGO_PATH.parent.mkdir(parents=True, exist_ok=True)
-    brand.LOGO_PATH.write_bytes(data)
+    img.save(brand.LOGO_PATH, format="PNG", optimize=True)
     return {"logo_url": _logo_url()}
 
 

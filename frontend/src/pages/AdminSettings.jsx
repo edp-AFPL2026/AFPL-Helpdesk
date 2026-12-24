@@ -80,7 +80,7 @@ function LogoUpload({ currentUrl, onUploaded }) {
           />
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style={{ display: 'none' }} onChange={onPick} />
+          <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }} onChange={onPick} />
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="secondary sm" onClick={() => inputRef.current?.click()}>
               Choose image
@@ -91,7 +91,7 @@ function LogoUpload({ currentUrl, onUploaded }) {
               </button>
             )}
           </div>
-          <span className="muted small">PNG, JPEG, WebP or SVG · max 2 MB · recommended: square, min 128 × 128 px</span>
+          <span className="muted small">PNG, JPEG or WebP · max 2 MB · recommended: square, min 128 × 128 px</span>
           {file && <span className="muted small" style={{ color: 'var(--primary)' }}>Selected: {file.name}</span>}
         </div>
       </div>
